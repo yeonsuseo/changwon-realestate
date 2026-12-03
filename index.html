@@ -115,7 +115,7 @@ function priceColor(v, list) { // 5분위: 실거래가는 한쪽으로 치우�
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // 거래가 2개 연도 미만이거나 최근 3년 거래가 없으면 상승률을 계산하지 않음 (회색 표시)
 const won = (p) => p >= 10000 ? `${Math.floor(p / 10000)}억${p % 10000 ? ` ${(p % 10000).toLocaleString()}만` : ''}원` : `${p.toLocaleString()}만원`;
-const day = (d) => String(d).replace(/(d{4})(d{2})(d{2})/, '$1.$2.$3');
+const day = (d) => { const s = String(d); return `${s.slice(0, 4)}.${s.slice(4, 6)}.${s.slice(6)}`; };
 console.assert(won(32000) === '3억 2,000만원' && won(9500) === '9,500만원' && day(20240621) === '2024.06.21', 'won/day');
 function why(d) { // 상승률을 안 보여주는 이유
   const n = d.s.filter((v) => v != null).length;
