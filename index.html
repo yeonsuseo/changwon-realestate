@@ -225,7 +225,7 @@ $('#panel').onclick = (e) => e.target.classList.contains('close') && ($('#panel'
 const CENTER = [35.215, 128.67], ZOOM = 12;
 function start(make) { map = make($('#map'), CENTER, ZOOM, onMapClick); draw(); }
 if (NAVER_KEY) {
-  window.navermap_authFailure = () => { $('#map').innerHTML = ''; alert('네이버 지도 인증 실패: Client ID와 등록된 서비스 URL을 확인하세요. OSM 지도로 대신 표시합니다.'); start(osmMap); };
+  window.navermap_authFailure = () => { console.warn('[cw] naver auth failure'); const el = $('#map'), fresh = el.cloneNode(false); el.replaceWith(fresh); $('.sample').textContent = '⚠ 네이버 지도 인증 실패 → OSM 지도로 표시 중'; start(osmMap); };
   const sc = document.createElement('script');
   sc.src = `https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=${NAVER_KEY}`;
   sc.onload = () => start(naverMap);
