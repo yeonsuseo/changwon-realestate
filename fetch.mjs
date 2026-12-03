@@ -78,7 +78,8 @@ function series(list) {
   return YEARS.map((y) => { const v = list.filter((t) => t.y === y).map((t) => t.pp); return v.length ? Math.round(median(v)) : null; });
 }
 const group = (list, k) => list.reduce((m, t) => ((m[k(t)] ||= []).push(t), m), {});
-const usable = (s) => s.at(-1) != null && s.filter((v) => v != null).length >= 3;
+const lastI = (s) => s.findLastIndex((v) => v != null);
+const usable = (s) => lastI(s) >= s.length - 3 && s.filter((v) => v != null).length >= 3; // 최근 3년 안에 거래 있고 3개 연도 이상
 
 // ---- 3. 좌표 (캐시) ----
 const GEO_F = 'geocache.json';
@@ -117,7 +118,7 @@ const lost = [...DONGS, ...BUILDINGS].filter((o) => !placed(o));
 if (lost.length) console.warn(`좌표 못 찾음 ${lost.length}곳 (지도에서 제외):`, lost.slice(0, 10).map((o) => `${o.dong || o.name} ${o.jibun || ''}`).join(', '));
 
 // ---- 4. 동네 요약 (데이터로 쓴 사실만) ----
-const pctOf = (s) => { const i = s.findIndex((v) => v != null); return (s.at(-1) / s[i] - 1) * 100; };
+const pctOf = (s) => { const i = s.findIndex((v) => v != null); return (s[lastI(s)] / s[i] - 1) * 100; };
 for (const d of DONGS) {
   const top = BUILDINGS.filter((b) => b.dong === d.name && b.type === '아파트').sort((a, b) => pctOf(b.s) - pctOf(a.s)).slice(0, 2);
   d.why = `${YEARS[0]}~${YEARS.at(-1)} 아파트 거래 ${d.n.toLocaleString()}건 기준. `

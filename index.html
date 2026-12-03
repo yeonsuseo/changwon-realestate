@@ -82,23 +82,24 @@ const $ = (s) => document.querySelector(s);
 const state = { mode: 'rate', period: 9, type: '' };
 
 // ---- 계산 & 색 ----
+const lastI = (s) => s.findLastIndex((v) => v != null), last = (s) => s[lastI(s)];
 function rate(s, n) {
-  let i = Math.max(0, s.length - 1 - n);
+  const e = lastI(s); let i = Math.max(0, e - n);
   while (s[i] == null) i++;
-  return (s[s.length - 1] / s[i] - 1) * 100;
+  return (s[e] / s[i] - 1) * 100;
 }
 const bin = (v, th) => th.filter((t) => v >= t).length;
 const RATE_TH = [0, 10, 20, 30, 45], RATE_C = ['#3b82f6', '#fde68a', '#fbbf24', '#f97316', '#ef4444', '#991b1b'];
 const PRICE_C = ['#dbeafe', '#93c5fd', '#3b82f6', '#1d4ed8', '#1e3a8a'];
 function priceColor(v, list) { // 5분위: 실거래가는 한쪽으로 치우쳐서 최소~최대 등분보다 고르게 나뉨
-  const below = list.filter((d) => d.s.at(-1) < v).length;
+  const below = list.filter((d) => last(d.s) < v).length;
   return PRICE_C[Math.min(4, Math.floor((below / list.length) * 5))];
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const color = (d, list) => state.mode === 'rate' ? RATE_C[bin(rate(d.s, state.period), RATE_TH)] : priceColor(d.s.at(-1), list);
+const color = (d, list) => state.mode === 'rate' ? RATE_C[bin(rate(d.s, state.period), RATE_TH)] : priceColor(last(d.s), list);
 const textOn = (c) => ['#fde68a', '#fbbf24', '#dbeafe', '#93c5fd'].includes(c) ? '#111' : '#fff';
 const pct = (r) => `<span class="${r >= 0 ? 'up' : 'down'}">${r >= 0 ? '▲' : '▼'} ${Math.abs(r).toFixed(1)}%</span>`;
-const unit = (d) => `평당 ${d.s.at(-1).toLocaleString()}만원`;
+const unit = (d) => `평당 ${last(d.s).toLocaleString()}만원${lastI(d.s) < d.s.length - 1 ? ` (${YEARS[lastI(d.s)]}년 거래)` : ''}`;
 const where = (d) => esc(d.type ? `${d.type} · ${d.dong}` : d.gu);
 console.assert(bin(-5, RATE_TH) === 0 && bin(15, RATE_TH) === 2 && bin(99, RATE_TH) === 5, 'bin');
 console.assert(Math.round(rate([null, 100, 150], 9)) === 50 && Math.round(rate([100, 200, 150], 1)) === -25, 'rate');
@@ -152,18 +153,18 @@ const tap = (fn) => () => { lastTap = Date.now(); fn(); };
 
 function draw() {
   map.clear();
-  const near = map.zoom() >= BLD_ZOOM; // 확대하면 단지, 멀리서는 동 시세만
-  lastNear = near;
+  const lv = level(), near = lv > 0; // 0: 동 시세, 1: 단지 수치만, 2: 단지 이름까지
+  lastLv = lv;
   if (!near) for (const d of DONGS) {
     const c = color(d, DONGS);
     map.circle(d.lat, d.lng, 650, c);
-    const label = state.mode === 'rate' ? `${rate(d.s, state.period) >= 0 ? '+' : ''}${rate(d.s, state.period).toFixed(0)}%` : `${d.s.at(-1)}`;
+    const label = state.mode === 'rate' ? `${rate(d.s, state.period) >= 0 ? '+' : ''}${rate(d.s, state.period).toFixed(0)}%` : `${last(d.s)}`;
     map.html(d.lat, d.lng, `<div class="pill" style="background:${c};color:${textOn(c)}">${esc(d.name)} ${label}</div>`, tap(() => show(d)));
   }
-  if (near) for (const b of BUILDINGS) {
+  if (near) for (const b of BUILDINGS.filter((x) => x.type !== '주택')) { // 단독은 지번이 가려져 동 평균뿐이라 확대 화면에선 제외
     const c = color(b, BUILDINGS), r = rate(b.s, state.period);
-    const label = state.mode === 'rate' ? `${r >= 0 ? '+' : ''}${r.toFixed(0)}%` : `평당 ${b.s.at(-1).toLocaleString()}`;
-    map.html(b.lat, b.lng, `<div class="pill bld" style="background:${c};color:${textOn(c)}"><span class="ico">${b.type === '주택' ? '🏠' : '🏢'}</span>${esc(b.name)} ${label}</div>`, tap(() => show(b)));
+    const label = state.mode === 'rate' ? `${r >= 0 ? '+' : ''}${r.toFixed(0)}%` : `평당 ${last(b.s).toLocaleString()}`;
+    map.html(b.lat, b.lng, `<div class="pill bld" style="background:${c};color:${textOn(c)}" title="${esc(b.name)}">${lv > 1 ? `<span class="ico">🏢</span>${esc(b.name)} ` : ''}${label}</div>`, tap(() => show(b)));
   }
   $('#legend').innerHTML = state.mode === 'rate'
     ? `<span>하락</span>${RATE_C.map((c) => `<i style="background:${c}"></i>`).join('')}<span>+45%↑</span>`
@@ -197,7 +198,7 @@ function showEmpty(lat, lng) {
 
 function onMapClick(lat, lng) {
   if (Date.now() - lastTap < 300) return; // 마커 클릭이 지도 클릭으로 번지는 것 방지
-  const b = BUILDINGS.find((x) => Math.hypot(x.lat - lat, (x.lng - lng) * 0.82) < 0.0012);
+  const b = BUILDINGS.find((x) => x.type !== '주택' && Math.hypot(x.lat - lat, (x.lng - lng) * 0.82) < 0.0012);
   b ? show(b) : showEmpty(lat, lng);
 }
 
@@ -239,9 +240,9 @@ $('#panel').onclick = (e) => e.target.classList.contains('close') && ($('#panel'
 $('#period').options[0].text = `10년 (${YEARS[0]}→${YEARS.at(-1)})`;
 if (window.SOURCE) { $('.sample').textContent = `출처: ${SOURCE}`; $('.sample').style.background = '#f3f4f6'; $('.sample').style.color = '#4b5563'; }
 const CENTER = [35.215, 128.67], ZOOM = 12;
-const BLD_ZOOM = 15;
-let lastNear = null;
-function start(make) { map = make($("#map"), CENTER, ZOOM, onMapClick); draw(); map.onZoom(() => (map.zoom() >= BLD_ZOOM) !== lastNear && draw()); }
+const level = () => (map.zoom() >= 16 ? 2 : map.zoom() >= 14 ? 1 : 0);
+let lastLv = null;
+function start(make) { map = make($("#map"), CENTER, ZOOM, onMapClick); draw(); map.onZoom(() => level() !== lastLv && draw()); }
 if (NAVER_KEY) {
   window.navermap_authFailure = () => { console.warn('[cw] naver auth failure'); const el = $('#map'), fresh = el.cloneNode(false); el.replaceWith(fresh); $('.sample').textContent = '⚠ 네이버 지도 인증 실패 → OSM 지도로 표시 중'; start(osmMap); };
   const sc = document.createElement('script');
