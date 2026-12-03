@@ -105,7 +105,10 @@ function priceColor(v, list) { // 5분위: 실거래가는 한쪽으로 치우�
   return PRICE_C[Math.min(4, Math.floor((below / list.length) * 5))];
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const color = (d, list) => state.mode === 'rate' ? RATE_C[bin(rate(d.s, state.period), RATE_TH)] : priceColor(last(d.s), list);
+// 거래가 2개 연도 미만이거나 최근 3년 거래가 없으면 상승률을 계산하지 않음 (회색 표시)
+const ok = (d) => d.s.filter((v) => v != null).length >= 2 && lastI(d.s) >= d.s.length - 3;
+const GRAY = '#9ca3af';
+const color = (d, list) => state.mode === 'rate' && !ok(d) ? GRAY : state.mode === 'rate' ? RATE_C[bin(rate(d.s, state.period), RATE_TH)] : priceColor(last(d.s), list);
 const textOn = (c) => ['#fde68a', '#fbbf24', '#dbeafe', '#93c5fd'].includes(c) ? '#111' : '#fff';
 const pct = (r) => `<span class="${r >= 0 ? 'up' : 'down'}">${r >= 0 ? '▲' : '▼'} ${Math.abs(r).toFixed(1)}%</span>`;
 const unit = (d) => `평당 ${last(d.s).toLocaleString()}만원${lastI(d.s) < d.s.length - 1 ? ` (${YEARS[lastI(d.s)]}년 거래)` : ''}`;
@@ -172,7 +175,7 @@ function draw() {
   }
   if (near) for (const b of BUILDINGS.filter((x) => x.type !== '주택')) { // 단독은 지번이 가려져 동 평균뿐이라 확대 화면에선 제외
     const c = color(b, BUILDINGS), r = rate(b.s, state.period);
-    const label = state.mode === 'rate' ? `${r >= 0 ? '+' : ''}${r.toFixed(0)}%` : `평당 ${last(b.s).toLocaleString()}`;
+    const label = state.mode === 'rate' ? (ok(b) ? `${r >= 0 ? '+' : ''}${r.toFixed(0)}%` : `${YEARS[lastI(b.s)]}년 거래`) : `평당 ${last(b.s).toLocaleString()}`;
     map.html(b.lat, b.lng, `<div class="pill bld" style="background:${c};color:${textOn(c)}" title="${esc(b.name)}">${lv > 1 ? `<span class="ico">🏢</span>${esc(b.name)} ` : ''}${label}</div>`, tap(() => show(b)));
   }
   $('#legend').innerHTML = state.mode === 'rate'
@@ -185,7 +188,7 @@ function show(d) {
   $('#panel').style.display = 'block';
   $('#panel').innerHTML = `<button class="close" aria-label="닫기">×</button>
     <h2>${esc(d.name)}</h2><div class="sub">${where(d)}${d.n ? ` · 거래 ${d.n.toLocaleString()}건` : ''}</div>
-    <div class="big">${unit(d)}</div><div>${esc($('#period').selectedOptions[0].text)} ${pct(r)}</div>
+    <div class="big">${unit(d)}</div><div>${ok(d) ? `${esc($('#period').selectedOptions[0].text)} ${pct(r)}` : '<span class="g">거래가 적거나 최근 거래가 없어 상승률은 계산하지 않았어요</span>'}</div>
     ${spark(d.s)}
     ${dong ? `<div class="why"><b>${esc(dong.name)} 요약</b><br>${esc(dong.why)}</div>` : ''}`;
 }
@@ -224,7 +227,7 @@ function rankRows(list, el) {
 }
 function drawRank() {
   rankRows(DONGS, $('#rankDong'));
-  rankRows(BUILDINGS.filter((b) => !state.type || b.type === state.type), $('#rankBld'));
+  rankRows(BUILDINGS.filter((b) => ok(b) && (!state.type || b.type === state.type)), $('#rankBld'));
 }
 
 function tab(t) {

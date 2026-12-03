@@ -102,7 +102,7 @@ for (const [k, list] of Object.entries(group(trades.filter((t) => t.type === '�
 const BUILDINGS = [];
 for (const list of Object.values(group(trades.filter((t) => t.type !== '주택'), (t) => t.key))) {
   const t = list[0], s = series(list);
-  if (usable(s) && list.length >= 5) BUILDINGS.push({ name: t.name || `${t.dong} ${t.jibun}`, type: t.type, gu: t.gu, dong: t.dong, jibun: t.jibun, s, n: list.length });
+  BUILDINGS.push({ name: t.name || `${t.dong} ${t.jibun}`, type: t.type, gu: t.gu, dong: t.dong, jibun: t.jibun, s, n: list.length });
 }
 for (const [k, list] of Object.entries(group(trades.filter((t) => t.type === '주택'), (t) => `${t.gu}|${t.dong}`))) {
   const [gu, dong] = k.split('|'), s = series(list);
@@ -121,7 +121,7 @@ if (lost.length) console.warn(`좌표 못 찾음 ${lost.length}곳 (지도에서
 // ---- 4. 동네 요약 (데이터로 쓴 사실만) ----
 const pctOf = (s) => { const i = s.findIndex((v) => v != null); return (s[lastI(s)] / s[i] - 1) * 100; };
 for (const d of DONGS) {
-  const top = BUILDINGS.filter((b) => b.dong === d.name && b.type === '아파트').sort((a, b) => pctOf(b.s) - pctOf(a.s)).slice(0, 2);
+  const top = BUILDINGS.filter((b) => b.dong === d.name && b.type === '아파트' && usable(b.s)).sort((a, b) => pctOf(b.s) - pctOf(a.s)).slice(0, 2);
   d.why = `${YEARS[0]}~${YEARS.at(-1)} 아파트 거래 ${d.n.toLocaleString()}건 기준. `
     + (top.length ? `상승을 이끈 단지: ${top.map((b) => `${b.name}(${pctOf(b.s) >= 0 ? '+' : ''}${pctOf(b.s).toFixed(0)}%)`).join(', ')}.` : '');
 }
