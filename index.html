@@ -24,6 +24,7 @@
   .legend span { margin: 0 4px; color: #6b7280; }
   select { font: inherit; padding: 4px; border-radius: 6px; border: 1px solid #d1d5db; }
   .pill { transform: translate(-50%, -50%); white-space: nowrap; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,.3); cursor: pointer; border: 2px solid #fff; }
+  .pill.bld { font-weight: 600; } .pill .ico { margin-right: 3px; }
   .dot { transform: translate(-50%, -50%); width: 16px; height: 16px; border-radius: 4px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); cursor: pointer; }
   .dot.빌라 { border-radius: 50%; } .dot.주택 { border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
   #panel { position: absolute; top: 12px; right: 12px; width: 330px; max-height: calc(100% - 24px); overflow: auto; z-index: 900; background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 2px 16px rgba(0,0,0,.2); display: none; }
@@ -127,6 +128,8 @@ function naverMap(el, c, z, onClick) {
     circle(lat, lng, r, fill) { objs.push(new N.Circle({ map: m, center: new N.LatLng(lat, lng), radius: r, fillColor: fill, fillOpacity: 0.3, strokeWeight: 0, clickable: false })); },
     html(lat, lng, html, tap) { const k = new N.Marker({ map: m, position: new N.LatLng(lat, lng), icon: { content: html, anchor: new N.Point(0, 0) } }); N.Event.addListener(k, 'click', tap); objs.push(k); },
     pan(lat, lng, zz) { m.morph(new N.LatLng(lat, lng), zz); },
+    zoom: () => m.getZoom(),
+    onZoom: (fn) => N.Event.addListener(m, "zoom_changed", fn),
   };
 }
 function osmMap(el, c, z, onClick) {
@@ -139,6 +142,8 @@ function osmMap(el, c, z, onClick) {
     circle(lat, lng, r, fill) { L.circle([lat, lng], { radius: r, fillColor: fill, fillOpacity: 0.3, stroke: false, interactive: false }).addTo(g); },
     html(lat, lng, html, tap) { L.marker([lat, lng], { icon: L.divIcon({ html, className: '', iconSize: null }) }).on('click', (e) => { L.DomEvent.stopPropagation(e); tap(); }).addTo(g); },
     pan: (lat, lng, zz) => m.flyTo([lat, lng], zz),
+    zoom: () => m.getZoom(),
+    onZoom: (fn) => m.on("zoomend", fn),
   };
 }
 
@@ -147,13 +152,19 @@ const tap = (fn) => () => { lastTap = Date.now(); fn(); };
 
 function draw() {
   map.clear();
-  for (const d of DONGS) {
+  const near = map.zoom() >= BLD_ZOOM; // 확대하면 단지, 멀리서는 동 시세만
+  lastNear = near;
+  if (!near) for (const d of DONGS) {
     const c = color(d, DONGS);
     map.circle(d.lat, d.lng, 650, c);
     const label = state.mode === 'rate' ? `${rate(d.s, state.period) >= 0 ? '+' : ''}${rate(d.s, state.period).toFixed(0)}%` : `${d.s.at(-1)}`;
     map.html(d.lat, d.lng, `<div class="pill" style="background:${c};color:${textOn(c)}">${esc(d.name)} ${label}</div>`, tap(() => show(d)));
   }
-  for (const b of BUILDINGS) map.html(b.lat, b.lng, `<div class="dot ${esc(b.type)}" style="background:${color(b, BUILDINGS)}" title="${esc(b.name)}"></div>`, tap(() => show(b)));
+  if (near) for (const b of BUILDINGS) {
+    const c = color(b, BUILDINGS), r = rate(b.s, state.period);
+    const label = state.mode === 'rate' ? `${r >= 0 ? '+' : ''}${r.toFixed(0)}%` : `평당 ${b.s.at(-1).toLocaleString()}`;
+    map.html(b.lat, b.lng, `<div class="pill bld" style="background:${c};color:${textOn(c)}"><span class="ico">${b.type === '주택' ? '🏠' : '🏢'}</span>${esc(b.name)} ${label}</div>`, tap(() => show(b)));
+  }
   $('#legend').innerHTML = state.mode === 'rate'
     ? `<span>하락</span>${RATE_C.map((c) => `<i style="background:${c}"></i>`).join('')}<span>+45%↑</span>`
     : `<span>낮음</span>${PRICE_C.map((c) => `<i style="background:${c}"></i>`).join('')}<span>높음</span>`;
@@ -228,7 +239,9 @@ $('#panel').onclick = (e) => e.target.classList.contains('close') && ($('#panel'
 $('#period').options[0].text = `10년 (${YEARS[0]}→${YEARS.at(-1)})`;
 if (window.SOURCE) { $('.sample').textContent = `출처: ${SOURCE}`; $('.sample').style.background = '#f3f4f6'; $('.sample').style.color = '#4b5563'; }
 const CENTER = [35.215, 128.67], ZOOM = 12;
-function start(make) { map = make($('#map'), CENTER, ZOOM, onMapClick); draw(); }
+const BLD_ZOOM = 15;
+let lastNear = null;
+function start(make) { map = make($("#map"), CENTER, ZOOM, onMapClick); draw(); map.onZoom(() => (map.zoom() >= BLD_ZOOM) !== lastNear && draw()); }
 if (NAVER_KEY) {
   window.navermap_authFailure = () => { console.warn('[cw] naver auth failure'); const el = $('#map'), fresh = el.cloneNode(false); el.replaceWith(fresh); $('.sample').textContent = '⚠ 네이버 지도 인증 실패 → OSM 지도로 표시 중'; start(osmMap); };
   const sc = document.createElement('script');
