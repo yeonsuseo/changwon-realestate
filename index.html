@@ -77,6 +77,7 @@
   .filt input[type=number] { width: 72px; font: inherit; padding: 4px; border-radius: 6px; border: 1px solid #d1d5db; }
   .fbar { display: flex; gap: 6px; align-items: center; } .fbar b { margin-right: auto; }
   .fbar button { border: 1px solid #d1d5db; background: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; font-size: 12px; }
+  table.ht tr[data-p] { cursor: pointer; } table.ht tr.sel td { background: #eff6ff; } table.ht .g { color: #6b7280; font-size: 11px; font-weight: 400; }
   .li { display: flex; justify-content: space-between; gap: 8px; width: 100%; } .li > span:last-child { white-space: nowrap; }
   @media (max-width: 640px) {
     .ctrl { width: calc(100% - 24px); }
@@ -102,6 +103,9 @@
     <details><summary>세부 조회</summary><div class="filt">
       <div class="chips" id="kind"><button data-v="" class="on">아파트+빌라</button><button data-v="아파트">아파트</button><button data-v="빌라">빌라</button></div>
       <label>평당 <input id="pmin" type="number" min="0" step="100" placeholder="최소"> ~ <input id="pmax" type="number" min="0" step="100" placeholder="최대"> 만원</label>
+      <label>집값 <input id="amin" type="number" min="0" step="0.5" placeholder="최소"> ~ <input id="amax" type="number" min="0" step="0.5" placeholder="최대"> 억</label>
+      <label>평수 <input id="zmin" type="number" min="0" step="5" placeholder="최소"> ~ <input id="zmax" type="number" min="0" step="5" placeholder="최대"> 평</label>
+      <div class="note">집값·평수는 평형별 최근 거래가 기준 · 아파트는 공급평형(추정), 빌라는 실평수</div>
       <label>상승률 <input id="rmin" type="number" step="5" placeholder="예: 30"> % 이상</label>
       <label><input type="checkbox" id="recent" checked> 최근 3년 거래 없는 곳 숨기기</label>
       <div class="fbar"><b id="cnt"></b><button id="list">목록</button><button id="reset">초기화</button></div>
@@ -154,7 +158,20 @@ const F = { kind: '', pmin: null, pmax: null, rmin: null, recent: true };
 const pass = (d) => (!F.recent || lastI(d.s) >= d.s.length - 3)
   && (F.pmin == null || last(d.s) >= F.pmin) && (F.pmax == null || last(d.s) <= F.pmax)
   && (F.rmin == null || (ok(d) && rate(d.s, state.period) >= F.rmin));
-const passB = (b) => b.type !== '주택' && (!F.kind || b.type === F.kind) && pass(b);
+// 평형: 아파트는 전용×1.33으로 공급평형 추정(84㎡→34평형), 빌라는 실평수
+const pyeong = (b, a) => Math.round((a * (b.type === '아파트' ? 1.33 : 1)) / 3.3058);
+const pyLabel = (b, p) => b.type === '아파트' ? `${p}평형` : `실 ${p}평`;
+console.assert(pyeong({ type: '아파트' }, 84.97) === 34 && pyeong({ type: '아파트' }, 59.9) === 24 && pyeong({ type: '빌라' }, 59) === 18, 'pyeong');
+let SZ; // trades.json을 받아 건물마다 평형별 {p, a, price, date, n} (최근 거래 기준)을 b.sz에 붙임
+const sizes = () => (SZ ||= trades().then((T) => T.forEach((list, i) => {
+  const b = BUILDINGS[i], m = new Map();
+  for (const [date, price, a] of list) { const p = pyeong(b, a), g = m.get(p); g ? g.n++ : m.set(p, { p, a, price, date, n: 1 }); }
+  b.sz = [...m.values()].sort((x, y) => x.p - y.p);
+})));
+const inR = (v, lo, hi) => (lo == null || v >= lo) && (hi == null || v <= hi);
+const sizeF = () => [F.amin, F.amax, F.zmin, F.zmax].some((v) => v != null);
+const sizeHit = (b) => (b.sz || []).find((g) => inR(g.price / 10000, F.amin, F.amax) && inR(g.p, F.zmin, F.zmax));
+const passB = (b) => b.type !== '주택' && (!F.kind || b.type === F.kind) && pass(b) && (!sizeF() || !!sizeHit(b));
 console.assert(pass({ s: [100, null, 200] }) && !pass({ s: [100, null, null, null] }), 'pass');
 const color = (d, list) => state.mode === 'rate' && !ok(d) ? GRAY : state.mode === 'rate' ? RATE_C[bin(rate(d.s, state.period), RATE_TH)] : priceColor(last(d.s), list);
 const textOn = (c) => ['#fde68a', '#fbbf24', '#dbeafe', '#93c5fd'].includes(c) ? '#111' : '#fff';
@@ -257,21 +274,27 @@ function show(d) {
     ${d.lt ? `<div class="last">최근 거래 <b>${day(d.lt[0])}</b> · <b>${won(d.lt[1])}</b> · ${d.lt[2]}㎡${d.lt[3] ? ` · ${d.lt[3]}층` : ''}</div>` : ''}
     ${spark(d.s)}
     ${dong ? `<div class="why"><b>${esc(dong.name)} 요약</b><br>${esc(dong.why)}</div>` : ''}
-    ${d.lt ? '<h3 class="ht">거래 내역</h3><div id="hist" class="note">불러오는 중…</div>' : ''}`;
+    ${d.lt ? '<div id="hist" class="note">평형별 시세 불러오는 중…</div>' : ''}`;
   if (d.lt) history(BUILDINGS.indexOf(d), 15);
 }
-async function history(i, limit) {
+async function history(i, limit, p = null) {
   let list;
-  try { list = (await trades())[i]; } catch { list = null; }
+  try { list = (await trades())[i]; await sizes(); } catch { list = null; }
   const el = $('#hist');
   if (!el || BUILDINGS.indexOf(currentB) !== i) return; // 그 사이 다른 곳을 열었으면 무시
   if (!list) { el.textContent = '거래 내역을 불러오지 못했어요'; return; }
   el.className = '';
-  el.innerHTML = `<table class="ht"><thead><tr><th>계약일</th><th>가격</th><th>면적</th><th>층</th></tr></thead><tbody>${
-    list.slice(0, limit).map(([dt, p, a, f]) => `<tr><td>${day(dt)}</td><td>${won(p)}</td><td>${a}㎡</td><td>${f ?? '-'}</td></tr>`).join('')}</tbody></table>
-    ${list.length > limit ? `<button class="more">더 보기 (${list.length - limit}건 더)</button>` : ''}`;
+  const b = BUILDINGS[i], rows = p == null ? list : list.filter((t) => pyeong(b, t[2]) === p);
+  el.innerHTML = `<h3 class="ht">평형별 최근 거래 <span class="note">눌러서 그 평형만 보기</span></h3>
+    <table class="ht"><thead><tr><th>평형</th><th>최근 거래가</th><th>날짜</th><th>건수</th></tr></thead><tbody>${
+    b.sz.map((g) => `<tr data-p="${g.p}" class="${g.p === p ? 'sel' : ''}"><td>${pyLabel(b, g.p)} <span class="g">${g.a}㎡</span></td><td>${won(g.price)}</td><td>${day(g.date).slice(2)}</td><td>${g.n}</td></tr>`).join('')}</tbody></table>
+    <h3 class="ht">거래 내역${p == null ? '' : ` · ${pyLabel(b, p)}만`}</h3>
+    <table class="ht"><thead><tr><th>계약일</th><th>가격</th><th>면적</th><th>층</th></tr></thead><tbody>${
+    rows.slice(0, limit).map(([dt, p, a, f]) => `<tr><td>${day(dt)}</td><td>${won(p)}</td><td>${a}㎡</td><td>${f ?? '-'}</td></tr>`).join('')}</tbody></table>
+    ${rows.length > limit ? `<button class="more">더 보기 (${rows.length - limit}건 더)</button>` : ''}`;
   const more = el.querySelector('.more');
-  if (more) more.onclick = () => history(i, limit + 50);
+  if (more) more.onclick = () => history(i, limit + 50, p);
+  el.querySelectorAll('tr[data-p]').forEach((tr) => tr.onclick = () => history(i, 15, +tr.dataset.p === p ? null : +tr.dataset.p));
 }
 
 function showEmpty(lat, lng) {
@@ -326,19 +349,20 @@ function showList() {
   $('#panel').style.display = 'block';
   $('#panel').innerHTML = `<button class="close" aria-label="닫기">×</button><h2>조건에 맞는 단지 ${l.length.toLocaleString()}곳</h2>
     <div class="sub">${state.mode === 'rate' ? '상승률' : '평당가'} 높은 순${l.length > 200 ? ' · 상위 200곳' : ''}</div>
-    ${l.slice(0, 200).map((b, i) => `<button class="li" data-i="${i}"><span>${esc(b.name)} <span class="g">${esc(b.dong)} · 평당 ${last(b.s).toLocaleString()}</span></span>${ok(b) ? pct(r(b)) : '<span class="g">-</span>'}</button>`).join('')}`;
+    ${l.slice(0, 200).map((b, i) => `<button class="li" data-i="${i}"><span>${esc(b.name)} <span class="g">${esc(b.dong)} · ${sizeF() && sizeHit(b) ? `${pyLabel(b, sizeHit(b).p)} ${won(sizeHit(b).price)}` : `평당 ${last(b.s).toLocaleString()}`}</span></span>${ok(b) ? pct(r(b)) : '<span class="g">-</span>'}</button>`).join('')}`;
   $('#panel').querySelectorAll('.li').forEach((x) => x.onclick = () => go(l[x.dataset.i]));
 }
-function readF() {
+async function readF() {
   const n = (id) => $(id).value === '' ? null : +$(id).value;
-  Object.assign(F, { pmin: n('#pmin'), pmax: n('#pmax'), rmin: n('#rmin'), recent: $('#recent').checked });
+  Object.assign(F, { pmin: n('#pmin'), pmax: n('#pmax'), rmin: n('#rmin'), amin: n('#amin'), amax: n('#amax'), zmin: n('#zmin'), zmax: n('#zmax'), recent: $('#recent').checked });
+  if (sizeF()) { $('#cnt').textContent = '불러오는 중…'; try { await sizes(); } catch { $('#cnt').textContent = '거래 자료를 못 불러왔어요'; return; } }
   draw(); if ($('#rank').style.display === 'block') drawRank();
 }
 $('#q').oninput = search;
 $('#q').onkeydown = (e) => { if (e.key === 'Enter') { const r = search(); if (r[0]) { go(r[0]); $('#q').value = ''; search(); } } if (e.key === 'Escape') { $('#q').value = ''; search(); } };
-['#pmin', '#pmax', '#rmin', '#recent'].forEach((id) => $(id).oninput = readF);
+['#pmin', '#pmax', '#rmin', '#amin', '#amax', '#zmin', '#zmax', '#recent'].forEach((id) => $(id).oninput = readF);
 $('#list').onclick = showList;
-$('#reset').onclick = () => { ['#pmin', '#pmax', '#rmin'].forEach((id) => $(id).value = ''); $('#recent').checked = true; $('#kind button').click(); readF(); };
+$('#reset').onclick = () => { ['#pmin', '#pmax', '#rmin', '#amin', '#amax', '#zmin', '#zmax'].forEach((id) => $(id).value = ''); $('#recent').checked = true; $('#kind button').click(); readF(); };
 
 function tab(t) {
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
