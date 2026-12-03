@@ -41,6 +41,14 @@
   #panel .sub { color: #6b7280; font-size: 13px; }
   #panel .big { font-size: 26px; font-weight: 800; margin: 10px 0 0; }
   #panel .close { position: absolute; top: 10px; right: 12px; border: 0; background: none; font-size: 20px; cursor: pointer; }
+  .note { color: #6b7280; font-size: 13px; }
+  .last { margin-top: 8px; font-size: 14px; background: #eff6ff; border-radius: 8px; padding: 8px 10px; }
+  h3.ht { font-size: 14px; margin: 14px 0 6px; }
+  table.ht { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.ht th { text-align: left; color: #6b7280; font-weight: 600; border-bottom: 1px solid #e5e7eb; padding: 4px; }
+  table.ht td { padding: 5px 4px; border-bottom: 1px solid #f3f4f6; white-space: nowrap; }
+  table.ht td:nth-child(2) { font-weight: 700; text-align: right; } table.ht th:nth-child(2) { text-align: right; }
+  .more { width: 100%; margin-top: 8px; padding: 10px; border: 1px solid #d1d5db; background: #fff; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px; }
   .why { background: #f3f4f6; border-radius: 8px; padding: 10px; font-size: 13px; line-height: 1.5; margin-top: 10px; }
   .links { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
   .links a { text-align: center; padding: 8px; border-radius: 8px; background: #111827; color: #fff; text-decoration: none; font-size: 13px; }
@@ -106,6 +114,15 @@ function priceColor(v, list) { // 5분위: 실거래가는 한쪽으로 치우�
 }
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // 거래가 2개 연도 미만이거나 최근 3년 거래가 없으면 상승률을 계산하지 않음 (회색 표시)
+const won = (p) => p >= 10000 ? `${Math.floor(p / 10000)}억${p % 10000 ? ` ${(p % 10000).toLocaleString()}만` : ''}원` : `${p.toLocaleString()}만원`;
+const day = (d) => String(d).replace(/(d{4})(d{2})(d{2})/, '$1.$2.$3');
+console.assert(won(32000) === '3억 2,000만원' && won(9500) === '9,500만원' && day(20240621) === '2024.06.21', 'won/day');
+function why(d) { // 상승률을 안 보여주는 이유
+  const n = d.s.filter((v) => v != null).length;
+  if (lastI(d.s) < d.s.length - 3) return `최근 3년(${YEARS.at(-3)}~) 동안 거래가 없어서`;
+  return `10년 중 거래가 있는 해가 ${n}개 연도뿐이라`;
+}
+let TR; const trades = () => (TR ||= fetch('trades.json').then((r) => r.json()));
 const ok = (d) => d.s.filter((v) => v != null).length >= 2 && lastI(d.s) >= d.s.length - 3;
 const GRAY = '#9ca3af';
 const color = (d, list) => state.mode === 'rate' && !ok(d) ? GRAY : state.mode === 'rate' ? RATE_C[bin(rate(d.s, state.period), RATE_TH)] : priceColor(last(d.s), list);
@@ -175,7 +192,7 @@ function draw() {
   }
   if (near) for (const b of BUILDINGS.filter((x) => x.type !== '주택')) { // 단독은 지번이 가려져 동 평균뿐이라 확대 화면에선 제외
     const c = color(b, BUILDINGS), r = rate(b.s, state.period);
-    const label = state.mode === 'rate' ? (ok(b) ? `${r >= 0 ? '+' : ''}${r.toFixed(0)}%` : `${YEARS[lastI(b.s)]}년 거래`) : `평당 ${last(b.s).toLocaleString()}`;
+    const label = state.mode === 'rate' ? (ok(b) ? `${r >= 0 ? '+' : ''}${r.toFixed(0)}%` : `${(b.lt[1] / 10000).toFixed(1)}억 '${String(b.lt[0]).slice(2, 4)}.${String(b.lt[0]).slice(4, 6)}`) : `평당 ${last(b.s).toLocaleString()}`;
     map.html(b.lat, b.lng, `<div class="pill bld" style="background:${c};color:${textOn(c)}" title="${esc(b.name)}">${lv > 1 ? `<span class="ico">🏢</span>${esc(b.name)} ` : ''}${label}</div>`, tap(() => show(b)));
   }
   $('#legend').innerHTML = state.mode === 'rate'
@@ -183,14 +200,32 @@ function draw() {
     : `<span>낮음</span>${PRICE_C.map((c) => `<i style="background:${c}"></i>`).join('')}<span>높음</span>`;
 }
 
+let currentB = null;
 function show(d) {
+  currentB = d;
   const r = rate(d.s, state.period), dong = d.type ? DONGS.find((x) => x.name === d.dong) : d;
   $('#panel').style.display = 'block';
   $('#panel').innerHTML = `<button class="close" aria-label="닫기">×</button>
     <h2>${esc(d.name)}</h2><div class="sub">${where(d)}${d.n ? ` · 거래 ${d.n.toLocaleString()}건` : ''}</div>
-    <div class="big">${unit(d)}</div><div>${ok(d) ? `${esc($('#period').selectedOptions[0].text)} ${pct(r)}` : '<span class="g">거래가 적거나 최근 거래가 없어 상승률은 계산하지 않았어요</span>'}</div>
+    <div class="big">${unit(d)}</div><div>${ok(d) ? `${esc($('#period').selectedOptions[0].text)} ${pct(r)}` : `<span class="note">${why(d)} 상승률은 계산하지 않았어요</span>`}</div>
+    ${d.lt ? `<div class="last">최근 거래 <b>${day(d.lt[0])}</b> · <b>${won(d.lt[1])}</b> · ${d.lt[2]}㎡${d.lt[3] ? ` · ${d.lt[3]}층` : ''}</div>` : ''}
     ${spark(d.s)}
-    ${dong ? `<div class="why"><b>${esc(dong.name)} 요약</b><br>${esc(dong.why)}</div>` : ''}`;
+    ${dong ? `<div class="why"><b>${esc(dong.name)} 요약</b><br>${esc(dong.why)}</div>` : ''}
+    ${d.lt ? '<h3 class="ht">거래 내역</h3><div id="hist" class="note">불러오는 중…</div>' : ''}`;
+  if (d.lt) history(BUILDINGS.indexOf(d), 15);
+}
+async function history(i, limit) {
+  let list;
+  try { list = (await trades())[i]; } catch { list = null; }
+  const el = $('#hist');
+  if (!el || BUILDINGS.indexOf(currentB) !== i) return; // 그 사이 다른 곳을 열었으면 무시
+  if (!list) { el.textContent = '거래 내역을 불러오지 못했어요'; return; }
+  el.className = '';
+  el.innerHTML = `<table class="ht"><thead><tr><th>계약일</th><th>가격</th><th>면적</th><th>층</th></tr></thead><tbody>${
+    list.slice(0, limit).map(([dt, p, a, f]) => `<tr><td>${day(dt)}</td><td>${won(p)}</td><td>${a}㎡</td><td>${f ?? '-'}</td></tr>`).join('')}</tbody></table>
+    ${list.length > limit ? `<button class="more">더 보기 (${list.length - limit}건 더)</button>` : ''}`;
+  const more = el.querySelector('.more');
+  if (more) more.onclick = () => history(i, limit + 50);
 }
 
 function showEmpty(lat, lng) {

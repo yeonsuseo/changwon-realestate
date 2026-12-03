@@ -68,6 +68,7 @@ for (const [type, svc] of Object.entries(SVC)) {
         type, gu: GU[lawd], dong, jibun, name,
         key: type === '아파트' ? tag(it, 'aptSeq') || `${lawd}-${dong}-${name}` : `${lawd}-${dong}-${jibun}-${name}`,
         y: +ym.slice(0, 4), pp: price / (area / 3.3058),
+        h: [+`${ym}${tag(it, 'dealDay').padStart(2, '0')}`, price, +area.toFixed(1), +tag(it, 'floor') || null], // 거래내역: 날짜, 가격(만원), 면적, 층
       });
     }
   });
@@ -102,11 +103,11 @@ for (const [k, list] of Object.entries(group(trades.filter((t) => t.type === '�
 const BUILDINGS = [];
 for (const list of Object.values(group(trades.filter((t) => t.type !== '주택'), (t) => t.key))) {
   const t = list[0], s = series(list);
-  BUILDINGS.push({ name: t.name || `${t.dong} ${t.jibun}`, type: t.type, gu: t.gu, dong: t.dong, jibun: t.jibun, s, n: list.length });
+  BUILDINGS.push({ name: t.name || `${t.dong} ${t.jibun}`, type: t.type, gu: t.gu, dong: t.dong, jibun: t.jibun, s, n: list.length, list });
 }
 for (const [k, list] of Object.entries(group(trades.filter((t) => t.type === '주택'), (t) => `${t.gu}|${t.dong}`))) {
   const [gu, dong] = k.split('|'), s = series(list);
-  if (usable(s) && list.length >= 10) BUILDINGS.push({ name: `${dong} 단독·다가구 평균`, type: '주택', gu, dong, s, n: list.length, area: true });
+  if (usable(s) && list.length >= 10) BUILDINGS.push({ name: `${dong} 단독·다가구 평균`, type: '주택', gu, dong, s, n: list.length, area: true, list });
 }
 
 console.log(`좌표 변환: 동 ${DONGS.length}곳, 건물 ${BUILDINGS.length}곳`);
@@ -126,13 +127,16 @@ for (const d of DONGS) {
     + (top.length ? `상승을 이끈 단지: ${top.map((b) => `${b.name}(${pctOf(b.s) >= 0 ? '+' : ''}${pctOf(b.s).toFixed(0)}%)`).join(', ')}.` : '');
 }
 
+// 거래내역은 크니까 따로 저장하고 패널을 열 때 불러옴 (BUILDINGS 순서와 같음)
+for (const b of BUILDINGS) b.hist = b.list.map((t) => t.h).sort((p, q) => q[0] - p[0]);
 const out = `// 자동 생성 (node fetch.mjs). 출처: 국토교통부 실거래가. 값 = 연도별 평당가 중앙값(만원/3.3㎡), 거래 없는 해는 null.
 window.YEARS = ${JSON.stringify(YEARS)};
 window.SOURCE = ${JSON.stringify(`국토교통부 실거래가 · ${MONTHS[0].slice(0, 4)}.${MONTHS[0].slice(4)}~${MONTHS.at(-1).slice(0, 4)}.${MONTHS.at(-1).slice(4)}${failed.length ? ` · ${failed.join('·')} 제외` : ''}`)};
 window.DONGS = ${JSON.stringify(DONGS.filter(placed).map(({ name, gu, lat, lng, s, why }) => ({ name, gu, lat, lng, s, why })))};
-window.BUILDINGS = ${JSON.stringify(BUILDINGS.filter(placed).map(({ name, type, dong, lat, lng, s, n }) => ({ name, type, dong, lat, lng, s, n })))};
+window.BUILDINGS = ${JSON.stringify(BUILDINGS.filter(placed).map(({ name, type, dong, lat, lng, s, n, hist }) => ({ name, type, dong, lat, lng, s, n, lt: hist[0] })))};
 `;
 // 키 만료·장애로 데이터가 크게 빠졌으면 기존 data.js를 덮어쓰지 않음
 if (failed.includes('아파트') || failed.includes('주택') || missed.length > 10) { console.error(`중단: 실패한 종류 [${failed}], 못 받은 달 ${missed.length}개 → data.js 유지`); process.exit(1); }
 fs.writeFileSync('data.js', out);
+fs.writeFileSync('trades.json', JSON.stringify(BUILDINGS.filter(placed).map((b) => b.hist)));
 console.log(`data.js 저장: 동 ${DONGS.filter(placed).length}, 건물 ${BUILDINGS.filter(placed).length}${failed.length ? ` (실패한 종류: ${failed.join(', ')})` : ''}`);
