@@ -64,7 +64,22 @@
   .row .bar { height: 6px; border-radius: 3px; margin-top: 4px; }
   .row .r { text-align: right; font-weight: 800; }
   .row .w { grid-column: 2 / 4; font-size: 12px; color: #4b5563; }
+  .ctrl { width: 290px; max-height: calc(100% - 24px); overflow: auto; }
+  .search { position: relative; }
+  .search input { width: 100%; font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid #d1d5db; }
+  #qres { display: grid; margin-top: 4px; max-height: 300px; overflow: auto; }
+  #qres button, .li { text-align: left; border: 0; background: none; padding: 7px 6px; border-bottom: 1px solid #f3f4f6; cursor: pointer; font: inherit; font-size: 13px; }
+  #qres button:hover, .li:hover { background: #f3f4f6; }
+  #qres .g, .li .g { color: #6b7280; font-size: 12px; }
+  details summary { cursor: pointer; font-weight: 700; }
+  details[open] summary { margin-bottom: 8px; }
+  .filt { display: grid; gap: 8px; }
+  .filt input[type=number] { width: 72px; font: inherit; padding: 4px; border-radius: 6px; border: 1px solid #d1d5db; }
+  .fbar { display: flex; gap: 6px; align-items: center; } .fbar b { margin-right: auto; }
+  .fbar button { border: 1px solid #d1d5db; background: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; font-size: 12px; }
+  .li { display: flex; justify-content: space-between; gap: 8px; width: 100%; } .li > span:last-child { white-space: nowrap; }
   @media (max-width: 640px) {
+    .ctrl { width: calc(100% - 24px); }
     header h1 { font-size: 15px; } .sample { display: none; }
     #panel { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 60%; border-radius: 16px 16px 0 0; }
   }
@@ -79,10 +94,18 @@
 <main>
   <div id="map"></div>
   <div class="ctrl">
+    <div class="search"><input id="q" type="search" placeholder="🔍 아파트·동 이름 검색" autocomplete="off" aria-label="아파트·동 이름 검색"><div id="qres"></div></div>
     <div class="chips" id="mode"><button data-v="rate" class="on">상승률</button><button data-v="price">집값</button></div>
     <label>기간 <select id="period"><option value="9">10년 (2016→2025)</option><option value="5">5년</option><option value="1">1년</option></select></label>
     <div class="legend" id="legend"></div>
     <div class="note" id="hint"></div>
+    <details><summary>세부 조회</summary><div class="filt">
+      <div class="chips" id="kind"><button data-v="" class="on">아파트+빌라</button><button data-v="아파트">아파트</button><button data-v="빌라">빌라</button></div>
+      <label>평당 <input id="pmin" type="number" min="0" step="100" placeholder="최소"> ~ <input id="pmax" type="number" min="0" step="100" placeholder="최대"> 만원</label>
+      <label>상승률 <input id="rmin" type="number" step="5" placeholder="예: 30"> % 이상</label>
+      <label><input type="checkbox" id="recent" checked> 최근 3년 거래 없는 곳 숨기기</label>
+      <div class="fbar"><b id="cnt"></b><button id="list">목록</button><button id="reset">초기화</button></div>
+    </div></details>
   </div>
   <div id="panel"></div>
   <div id="rank">
@@ -126,6 +149,13 @@ function why(d) { // 상승률을 안 보여주는 이유
 let TR; const trades = () => (TR ||= fetch('trades.json').then((r) => r.json()));
 const ok = (d) => d.s.filter((v) => v != null).length >= 2 && lastI(d.s) >= d.s.length - 3;
 const GRAY = '#9ca3af';
+// 세부 조회 조건 (빈 칸 = 제한 없음). 동은 종류 조건 없이 가격·상승률만 적용
+const F = { kind: '', pmin: null, pmax: null, rmin: null, recent: true };
+const pass = (d) => (!F.recent || lastI(d.s) >= d.s.length - 3)
+  && (F.pmin == null || last(d.s) >= F.pmin) && (F.pmax == null || last(d.s) <= F.pmax)
+  && (F.rmin == null || (ok(d) && rate(d.s, state.period) >= F.rmin));
+const passB = (b) => b.type !== '주택' && (!F.kind || b.type === F.kind) && pass(b);
+console.assert(pass({ s: [100, null, 200] }) && !pass({ s: [100, null, null, null] }), 'pass');
 const color = (d, list) => state.mode === 'rate' && !ok(d) ? GRAY : state.mode === 'rate' ? RATE_C[bin(rate(d.s, state.period), RATE_TH)] : priceColor(last(d.s), list);
 const textOn = (c) => ['#fde68a', '#fbbf24', '#dbeafe', '#93c5fd'].includes(c) ? '#111' : '#fff';
 const pct = (r) => `<span class="${r >= 0 ? 'up' : 'down'}">${r >= 0 ? '▲' : '▼'} ${Math.abs(r).toFixed(1)}%</span>`;
@@ -196,14 +226,14 @@ function draw() {
     return true;
   };
   let hidden = 0;
-  if (!near) for (const d of [...DONGS].sort((a, b) => b.s.filter(Boolean).length - a.s.filter(Boolean).length)) {
+  if (!near) for (const d of DONGS.filter(pass).sort((a, b) => b.s.filter(Boolean).length - a.s.filter(Boolean).length)) {
     if (!free(d.lat, d.lng, 110, 26)) { hidden++; continue; }
     const c = color(d, DONGS);
     map.circle(d.lat, d.lng, 650, c);
     const label = state.mode === 'rate' ? `${rate(d.s, state.period) >= 0 ? '+' : ''}${rate(d.s, state.period).toFixed(0)}%` : `${last(d.s)}`;
     map.html(d.lat, d.lng, `<div class="pill" style="background:${c};color:${textOn(c)}">${esc(d.name)} ${label}</div>`, tap(() => show(d)));
   }
-  if (near) for (const b of BUILDINGS.filter((x) => x.type !== '주택').sort((a, b) => b.n - a.n)) { // 단독은 지번이 가려져 동 평균뿐이라 확대 화면에선 제외
+  if (near) for (const b of BUILDINGS.filter((x) => passB(x) || x === currentB).sort((a, b) => (b === currentB) - (a === currentB) || b.n - a.n)) { // 단독은 지번이 가려져 동 평균뿐이라 확대 화면에선 제외. 선택한 곳은 조건과 무관하게 맨 먼저 표시
     if (!free(b.lat, b.lng, lv > 1 ? 150 : 58, 26)) { hidden++; continue; }
     const c = color(b, BUILDINGS), r = rate(b.s, state.period);
     const label = state.mode === 'rate' ? (ok(b) ? `${r >= 0 ? '+' : ''}${r.toFixed(0)}%` : `${(b.lt[1] / 10000).toFixed(1)}억 '${String(b.lt[0]).slice(2, 4)}.${String(b.lt[0]).slice(4, 6)}`) : `평당 ${last(b.s).toLocaleString()}`;
@@ -212,6 +242,7 @@ function draw() {
   $('#legend').innerHTML = state.mode === 'rate'
     ? `<span>하락</span>${RATE_C.map((c) => `<i style="background:${c}"></i>`).join('')}<span>+45%↑</span>`
     : `<span>낮음</span>${PRICE_C.map((c) => `<i style="background:${c}"></i>`).join('')}<span>높음</span>`;
+  $('#cnt').textContent = `단지 ${BUILDINGS.filter(passB).length.toLocaleString()} · 동 ${DONGS.filter(pass).length}`;
   $('#hint').textContent = hidden ? `겹쳐서 ${hidden.toLocaleString()}곳 숨김 · 더 확대하면 보여요` : '';
 }
 
@@ -276,9 +307,38 @@ function rankRows(list, el) {
   el.querySelectorAll('.row').forEach((row) => row.onclick = () => { tab('map'); const d = list[row.dataset.i]; map.pan(d.lat, d.lng, 16); show(d); });
 }
 function drawRank() {
-  rankRows(DONGS, $('#rankDong'));
-  rankRows(BUILDINGS.filter((b) => ok(b) && (!state.type || b.type === state.type)), $('#rankBld'));
+  rankRows(DONGS.filter(pass), $('#rankDong'));
+  rankRows(BUILDINGS.filter((b) => ok(b) && pass(b) && (!state.type || b.type === state.type)), $('#rankBld'));
 }
+
+const go = (d) => { map.pan(d.lat, d.lng, d.type ? 17 : 14); show(d); draw(); };
+const norm = (t) => t.replace(/\s/g, '').toLowerCase();
+function search() {
+  const q = norm($('#q').value), hit = (d) => norm(d.name + (d.dong || '')).includes(q);
+  const res = q ? [...DONGS.filter(hit).slice(0, 5), ...BUILDINGS.filter((b) => b.type !== '주택' && hit(b)).sort((a, b) => b.n - a.n).slice(0, 20)] : [];
+  $('#qres').innerHTML = q && !res.length ? '<span class="note">검색 결과가 없어요</span>' : res.map((d, i) => `<button data-i="${i}">${d.type === '빌라' ? '🏘️' : d.type ? '🏢' : '📍'} ${esc(d.name)} <span class="g">${where(d)}</span></button>`).join('');
+  $('#qres').querySelectorAll('button').forEach((b) => b.onclick = () => { go(res[b.dataset.i]); $('#q').value = ''; search(); });
+  return res;
+}
+function showList() {
+  const r = (b) => ok(b) ? rate(b.s, state.period) : -Infinity;
+  const l = BUILDINGS.filter(passB).sort(state.mode === 'rate' ? (a, b) => r(b) - r(a) : (a, b) => last(b.s) - last(a.s));
+  $('#panel').style.display = 'block';
+  $('#panel').innerHTML = `<button class="close" aria-label="닫기">×</button><h2>조건에 맞는 단지 ${l.length.toLocaleString()}곳</h2>
+    <div class="sub">${state.mode === 'rate' ? '상승률' : '평당가'} 높은 순${l.length > 200 ? ' · 상위 200곳' : ''}</div>
+    ${l.slice(0, 200).map((b, i) => `<button class="li" data-i="${i}"><span>${esc(b.name)} <span class="g">${esc(b.dong)} · 평당 ${last(b.s).toLocaleString()}</span></span>${ok(b) ? pct(r(b)) : '<span class="g">-</span>'}</button>`).join('')}`;
+  $('#panel').querySelectorAll('.li').forEach((x) => x.onclick = () => go(l[x.dataset.i]));
+}
+function readF() {
+  const n = (id) => $(id).value === '' ? null : +$(id).value;
+  Object.assign(F, { pmin: n('#pmin'), pmax: n('#pmax'), rmin: n('#rmin'), recent: $('#recent').checked });
+  draw(); if ($('#rank').style.display === 'block') drawRank();
+}
+$('#q').oninput = search;
+$('#q').onkeydown = (e) => { if (e.key === 'Enter') { const r = search(); if (r[0]) { go(r[0]); $('#q').value = ''; search(); } } if (e.key === 'Escape') { $('#q').value = ''; search(); } };
+['#pmin', '#pmax', '#rmin', '#recent'].forEach((id) => $(id).oninput = readF);
+$('#list').onclick = showList;
+$('#reset').onclick = () => { ['#pmin', '#pmax', '#rmin'].forEach((id) => $(id).value = ''); $('#recent').checked = true; $('#kind button').click(); readF(); };
 
 function tab(t) {
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
@@ -296,6 +356,7 @@ function chips(el, key, after) {
 document.querySelector('.tabs').onclick = (e) => e.target.dataset.tab && tab(e.target.dataset.tab);
 chips($('#mode'), 'mode', draw);
 chips($('#typeF'), 'type', drawRank);
+chips($('#kind'), 'kind', () => { F.kind = state.kind; draw(); });
 $('#period').onchange = (e) => { state.period = +e.target.value; draw(); drawRank(); $('#panel').style.display = 'none'; };
 $('#panel').onclick = (e) => e.target.classList.contains('close') && ($('#panel').style.display = 'none');
 
