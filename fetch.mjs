@@ -7,7 +7,7 @@ const NAVER_ID = 'm3hq0l6jv7';
 const GU = { 48121: '의창구', 48123: '성산구', 48125: '마산합포구', 48127: '마산회원구', 48129: '진해구' };
 const SVC = {
   아파트: 'RTMSDataSvcAptTrade', // 상세(Dev)는 하루 35회 한도라 기본 사용
-  빌라: 'RTMSDataSvcRHTrade',
+  빌라: 'RTMSDataSvcRHTrade2', // 엔드포인트 끝에 2가 붙음
   주택: 'RTMSDataSvcSHTrade',
 };
 const now = new Date(), prev = new Date(now.getFullYear(), now.getMonth() - 1, 1); // 이번 달은 신고가 덜 됐으니 지난달까지
@@ -37,6 +37,7 @@ async function month(svc, lawd, ym) {
   if (fs.existsSync(f) && !RECENT.includes(ym)) return fs.readFileSync(f, 'utf8');
   let all = '', page = 1, total = Infinity;
   while ((page - 1) * 1000 < total) {
+    await sleep(250); // 초당 호출 제한(429) 피하기
     const x = await get(`https://apis.data.go.kr/1613000/${svc}/get${svc}?serviceKey=${encodeURIComponent(env.DATA_GO_KR_KEY)}&LAWD_CD=${lawd}&DEAL_YMD=${ym}&numOfRows=1000&pageNo=${page}`);
     const code = tag(x, 'resultCode') || tag(x, 'returnReasonCode');
     if (code !== '000') throw new Error(`${svc} ${lawd} ${ym}: ${tag(x, 'resultMsg') || tag(x, 'returnAuthMsg')}`);
