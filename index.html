@@ -37,7 +37,7 @@
   .dot { transform: translate(-50%, -50%); width: 16px; height: 16px; border-radius: 4px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); cursor: pointer; }
   .dot.빌라 { border-radius: 50%; } .dot.주택 { border-radius: 0; transform: translate(-50%, -50%) rotate(45deg); }
   #panel { position: absolute; top: 12px; right: 12px; width: 330px; max-height: calc(100% - 24px); overflow: auto; z-index: 900; background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 2px 16px rgba(0,0,0,.2); display: none; }
-  #panel h2 { margin: 0 0 2px; font-size: 18px; }
+  #panel h2 { margin: 0 0 2px; font-size: 18px; padding-right: 92px; }
   #panel .sub { color: #6b7280; font-size: 13px; }
   #panel .big { font-size: 26px; font-weight: 800; margin: 10px 0 0; }
   #panel .close { position: absolute; top: 10px; right: 12px; border: 0; background: none; font-size: 20px; cursor: pointer; }
@@ -78,6 +78,8 @@
   .fbar { display: flex; gap: 6px; align-items: center; } .fbar b { margin-right: auto; }
   .fbar button { border: 1px solid #d1d5db; background: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; font-size: 12px; }
   table.ht tr[data-p] { cursor: pointer; } table.ht tr.sel td { background: #eff6ff; } table.ht .g { color: #6b7280; font-size: 11px; font-weight: 400; }
+  .uq { position: absolute; top: 12px; right: 40px; display: flex; border: 1px solid #d1d5db; border-radius: 999px; overflow: hidden; }
+  .uq button { border: 0; background: #fff; padding: 2px 9px; font: inherit; font-size: 12px; cursor: pointer; } .uq button.on { background: #111827; color: #fff; }
   .li { display: flex; justify-content: space-between; gap: 8px; width: 100%; } .li > span:last-child { white-space: nowrap; }
   @media (max-width: 640px) {
     .ctrl { width: calc(100% - 24px); }
@@ -263,15 +265,18 @@ function draw() {
   $('#hint').textContent = hidden ? `겹쳐서 ${hidden.toLocaleString()}곳 숨김 · 더 확대하면 보여요` : '';
 }
 
-let currentB = null;
+let currentB = null, PY = false, H = []; // PY: 상세 화면 면적을 평으로, H: 마지막 거래 내역 화면(평형 선택 유지용)
+const sqm = (b, a) => PY ? pyLabel(b, pyeong(b, a)) : `${a}㎡`;
+const perArea = (d) => PY ? unit(d) : `㎡당 ${Math.round(last(d.s) / 3.3058).toLocaleString()}만원${lastI(d.s) < d.s.length - 1 ? ` (${YEARS[lastI(d.s)]}년 거래)` : ''}`;
 function show(d) {
   currentB = d;
   const r = rate(d.s, state.period), dong = d.type ? DONGS.find((x) => x.name === d.dong) : d;
   $('#panel').style.display = 'block';
   $('#panel').innerHTML = `<button class="close" aria-label="닫기">×</button>
+    <div class="uq" role="group" aria-label="면적 단위"><button data-u="0" class="${PY ? '' : 'on'}">㎡</button><button data-u="1" class="${PY ? 'on' : ''}">평</button></div>
     <h2>${esc(d.name)}</h2><div class="sub">${where(d)}${d.n ? ` · 거래 ${d.n.toLocaleString()}건` : ''}</div>
-    <div class="big">${unit(d)}</div><div>${ok(d) ? `${esc($('#period').selectedOptions[0].text)} ${pct(r)}` : `<span class="note">${why(d)} 상승률은 계산하지 않았어요</span>`}</div>
-    ${d.lt ? `<div class="last">최근 거래 <b>${day(d.lt[0])}</b> · <b>${won(d.lt[1])}</b> · ${d.lt[2]}㎡${d.lt[3] ? ` · ${d.lt[3]}층` : ''}</div>` : ''}
+    <div class="big">${perArea(d)}</div><div>${ok(d) ? `${esc($('#period').selectedOptions[0].text)} ${pct(r)}` : `<span class="note">${why(d)} 상승률은 계산하지 않았어요</span>`}</div>
+    ${d.lt ? `<div class="last">최근 거래 <b>${day(d.lt[0])}</b> · <b>${won(d.lt[1])}</b> · ${sqm(d, d.lt[2])}${d.lt[3] ? ` · ${d.lt[3]}층` : ''}</div>` : ''}
     ${spark(d.s)}
     ${dong ? `<div class="why"><b>${esc(dong.name)} 요약</b><br>${esc(dong.why)}</div>` : ''}
     ${d.lt ? '<div id="hist" class="note">평형별 시세 불러오는 중…</div>' : ''}`;
@@ -283,14 +288,14 @@ async function history(i, limit, p = null) {
   const el = $('#hist');
   if (!el || BUILDINGS.indexOf(currentB) !== i) return; // 그 사이 다른 곳을 열었으면 무시
   if (!list) { el.textContent = '거래 내역을 불러오지 못했어요'; return; }
-  el.className = '';
+  el.className = ''; H = [i, limit, p];
   const b = BUILDINGS[i], rows = p == null ? list : list.filter((t) => pyeong(b, t[2]) === p);
-  el.innerHTML = `<h3 class="ht">평형별 최근 거래 <span class="note">눌러서 그 평형만 보기</span></h3>
-    <table class="ht"><thead><tr><th>평형</th><th>최근 거래가</th><th>날짜</th><th>건수</th></tr></thead><tbody>${
-    b.sz.map((g) => `<tr data-p="${g.p}" class="${g.p === p ? 'sel' : ''}"><td>${pyLabel(b, g.p)} <span class="g">${g.a}㎡</span></td><td>${won(g.price)}</td><td>${day(g.date).slice(2)}</td><td>${g.n}</td></tr>`).join('')}</tbody></table>
-    <h3 class="ht">거래 내역${p == null ? '' : ` · ${pyLabel(b, p)}만`}</h3>
+  el.innerHTML = `<h3 class="ht">${PY ? '평형' : '면적'}별 최근 거래 <span class="note">눌러서 그것만 보기</span></h3>
+    <table class="ht"><thead><tr><th>${PY ? '평형' : '면적'}</th><th>최근 거래가</th><th>날짜</th><th>건수</th></tr></thead><tbody>${
+    b.sz.map((g) => `<tr data-p="${g.p}" class="${g.p === p ? 'sel' : ''}"><td>${PY ? pyLabel(b, g.p) : `${g.a}㎡`}</td><td>${won(g.price)}</td><td>${day(g.date).slice(2)}</td><td>${g.n}</td></tr>`).join('')}</tbody></table>
+    <h3 class="ht">거래 내역${p == null ? '' : ` · ${PY ? pyLabel(b, p) : `${b.sz.find((g) => g.p === p).a}㎡`}만`}</h3>
     <table class="ht"><thead><tr><th>계약일</th><th>가격</th><th>면적</th><th>층</th></tr></thead><tbody>${
-    rows.slice(0, limit).map(([dt, p, a, f]) => `<tr><td>${day(dt)}</td><td>${won(p)}</td><td>${a}㎡</td><td>${f ?? '-'}</td></tr>`).join('')}</tbody></table>
+    rows.slice(0, limit).map(([dt, p, a, f]) => `<tr><td>${day(dt)}</td><td>${won(p)}</td><td>${sqm(b, a)}</td><td>${f ?? '-'}</td></tr>`).join('')}</tbody></table>
     ${rows.length > limit ? `<button class="more">더 보기 (${rows.length - limit}건 더)</button>` : ''}`;
   const more = el.querySelector('.more');
   if (more) more.onclick = () => history(i, limit + 50, p);
@@ -382,7 +387,10 @@ chips($('#mode'), 'mode', draw);
 chips($('#typeF'), 'type', drawRank);
 chips($('#kind'), 'kind', () => { F.kind = state.kind; draw(); });
 $('#period').onchange = (e) => { state.period = +e.target.value; draw(); drawRank(); $('#panel').style.display = 'none'; };
-$('#panel').onclick = (e) => e.target.classList.contains('close') && ($('#panel').style.display = 'none');
+$('#panel').onclick = (e) => {
+  if (e.target.classList.contains('close')) $('#panel').style.display = 'none';
+  if (e.target.dataset.u && +e.target.dataset.u !== +PY) { PY = !PY; const h = H; show(currentB); if (h[0] === BUILDINGS.indexOf(currentB)) history(...h); }
+};
 
 $('#period').options[0].text = `10년 (${YEARS[0]}→${YEARS.at(-1)})`;
 if (window.SOURCE) { $('.sample').textContent = `출처: ${SOURCE}`; $('.sample').style.background = '#f3f4f6'; $('.sample').style.color = '#4b5563'; }
