@@ -89,14 +89,16 @@ function rate(s, n) {
 const bin = (v, th) => th.filter((t) => v >= t).length;
 const RATE_TH = [0, 10, 20, 30, 45], RATE_C = ['#3b82f6', '#fde68a', '#fbbf24', '#f97316', '#ef4444', '#991b1b'];
 const PRICE_C = ['#dbeafe', '#93c5fd', '#3b82f6', '#1d4ed8', '#1e3a8a'];
-function priceColor(v, list) {
-  const vals = list.map((d) => d.s.at(-1)), lo = Math.min(...vals), hi = Math.max(...vals);
-  return PRICE_C[Math.min(4, Math.floor(((v - lo) / (hi - lo || 1)) * 5))];
+function priceColor(v, list) { // 5분위: 실거래가는 한쪽으로 치우쳐서 최소~최대 등분보다 고르게 나뉨
+  const below = list.filter((d) => d.s.at(-1) < v).length;
+  return PRICE_C[Math.min(4, Math.floor((below / list.length) * 5))];
 }
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const color = (d, list) => state.mode === 'rate' ? RATE_C[bin(rate(d.s, state.period), RATE_TH)] : priceColor(d.s.at(-1), list);
 const textOn = (c) => ['#fde68a', '#fbbf24', '#dbeafe', '#93c5fd'].includes(c) ? '#111' : '#fff';
 const pct = (r) => `<span class="${r >= 0 ? 'up' : 'down'}">${r >= 0 ? '▲' : '▼'} ${Math.abs(r).toFixed(1)}%</span>`;
-const unit = (d) => d.type ? `${d.s.at(-1)}억` : `${d.s.at(-1).toLocaleString()}만원/3.3㎡`;
+const unit = (d) => `평당 ${d.s.at(-1).toLocaleString()}만원`;
+const where = (d) => esc(d.type ? `${d.type} · ${d.dong}` : d.gu);
 console.assert(bin(-5, RATE_TH) === 0 && bin(15, RATE_TH) === 2 && bin(99, RATE_TH) === 5, 'bin');
 console.assert(Math.round(rate([null, 100, 150], 9)) === 50 && Math.round(rate([100, 200, 150], 1)) === -25, 'rate');
 
@@ -128,7 +130,8 @@ function naverMap(el, c, z, onClick) {
   };
 }
 function osmMap(el, c, z, onClick) {
-  const m = L.map(el, { zoomControl: false }).setView(c, z); L.control.zoom({ position: 'bottomright' }).addTo(m), g = L.layerGroup().addTo(m);
+  const m = L.map(el, { zoomControl: false }).setView(c, z), g = L.layerGroup().addTo(m);
+  L.control.zoom({ position: 'bottomright' }).addTo(m);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
   m.on('click', (e) => onClick(e.latlng.lat, e.latlng.lng));
   return {
@@ -148,9 +151,9 @@ function draw() {
     const c = color(d, DONGS);
     map.circle(d.lat, d.lng, 650, c);
     const label = state.mode === 'rate' ? `${rate(d.s, state.period) >= 0 ? '+' : ''}${rate(d.s, state.period).toFixed(0)}%` : `${d.s.at(-1)}`;
-    map.html(d.lat, d.lng, `<div class="pill" style="background:${c};color:${textOn(c)}">${d.name} ${label}</div>`, tap(() => show(d)));
+    map.html(d.lat, d.lng, `<div class="pill" style="background:${c};color:${textOn(c)}">${esc(d.name)} ${label}</div>`, tap(() => show(d)));
   }
-  for (const b of BUILDINGS) map.html(b.lat, b.lng, `<div class="dot ${b.type}" style="background:${color(b, BUILDINGS)}" title="${b.name}"></div>`, tap(() => show(b)));
+  for (const b of BUILDINGS) map.html(b.lat, b.lng, `<div class="dot ${esc(b.type)}" style="background:${color(b, BUILDINGS)}" title="${esc(b.name)}"></div>`, tap(() => show(b)));
   $('#legend').innerHTML = state.mode === 'rate'
     ? `<span>하락</span>${RATE_C.map((c) => `<i style="background:${c}"></i>`).join('')}<span>+45%↑</span>`
     : `<span>낮음</span>${PRICE_C.map((c) => `<i style="background:${c}"></i>`).join('')}<span>높음</span>`;
@@ -160,10 +163,10 @@ function show(d) {
   const r = rate(d.s, state.period), dong = d.type ? DONGS.find((x) => x.name === d.dong) : d;
   $('#panel').style.display = 'block';
   $('#panel').innerHTML = `<button class="close" aria-label="닫기">×</button>
-    <h2>${d.name}</h2><div class="sub">${d.type ? `${d.type} · ${d.dong}` : d.gu}</div>
-    <div class="big">${unit(d)}</div><div>${$('#period').selectedOptions[0].text} ${pct(r)}</div>
+    <h2>${esc(d.name)}</h2><div class="sub">${where(d)}${d.n ? ` · 거래 ${d.n.toLocaleString()}건` : ''}</div>
+    <div class="big">${unit(d)}</div><div>${esc($('#period').selectedOptions[0].text)} ${pct(r)}</div>
     ${spark(d.s)}
-    ${dong ? `<div class="why"><b>${dong.name} 가격 변동 요인</b><br>${dong.why}</div>` : ''}`;
+    ${dong ? `<div class="why"><b>${esc(dong.name)} 요약</b><br>${esc(dong.why)}</div>` : ''}`;
 }
 
 function showEmpty(lat, lng) {
@@ -178,7 +181,7 @@ function showEmpty(lat, lng) {
       <a target="_blank" rel="noopener" href="https://www.zigbang.com/">직방</a>
       <a target="_blank" rel="noopener" href="https://www.peterpanz.com/">피터팬</a>
     </div>
-    ${near[1] < 0.02 ? `<div class="why"><b>근처 ${near[0].name} 시세</b> ${pct(rate(near[0].s, state.period))}${spark(near[0].s)}${near[0].why}</div>` : ''}`;
+    ${near[1] < 0.02 ? `<div class="why"><b>근처 ${esc(near[0].name)} 시세</b> ${pct(rate(near[0].s, state.period))}${spark(near[0].s)}${esc(near[0].why)}</div>` : ''}`;
 }
 
 function onMapClick(lat, lng) {
@@ -188,14 +191,14 @@ function onMapClick(lat, lng) {
 }
 
 function rankRows(list, el) {
-  const rows = list.map((d) => [d, rate(d.s, state.period)]).sort((a, b) => b[1] - a[1]);
+  const rows = list.map((d) => [d, rate(d.s, state.period)]).sort((a, b) => b[1] - a[1]).slice(0, 50);
   const max = Math.max(...rows.map((r) => Math.abs(r[1])), 1);
   el.innerHTML = rows.map(([d, r], i) => `<div class="row" data-i="${list.indexOf(d)}">
     <span class="n">${i + 1}</span>
-    <div><div class="t">${d.name} <span class="g">${d.type ? `${d.type} · ${d.dong}` : d.gu} · ${unit(d)}</span></div>
+    <div><div class="t">${esc(d.name)} <span class="g">${where(d)} · ${unit(d)}</span></div>
       <div class="bar" style="width:${(Math.abs(r) / max) * 100}%;background:${RATE_C[bin(r, RATE_TH)]}"></div></div>
     <span class="r">${pct(r)}</span>
-    ${d.why ? `<div class="w">${d.why}</div>` : ''}</div>`).join('');
+    ${d.why ? `<div class="w">${esc(d.why)}</div>` : ''}</div>`).join('');
   el.querySelectorAll('.row').forEach((row) => row.onclick = () => { tab('map'); const d = list[row.dataset.i]; map.pan(d.lat, d.lng, 16); show(d); });
 }
 function drawRank() {
@@ -222,6 +225,8 @@ chips($('#typeF'), 'type', drawRank);
 $('#period').onchange = (e) => { state.period = +e.target.value; draw(); drawRank(); $('#panel').style.display = 'none'; };
 $('#panel').onclick = (e) => e.target.classList.contains('close') && ($('#panel').style.display = 'none');
 
+$('#period').options[0].text = `10년 (${YEARS[0]}→${YEARS.at(-1)})`;
+if (window.SOURCE) { $('.sample').textContent = `출처: ${SOURCE}`; $('.sample').style.background = '#f3f4f6'; $('.sample').style.color = '#4b5563'; }
 const CENTER = [35.215, 128.67], ZOOM = 12;
 function start(make) { map = make($('#map'), CENTER, ZOOM, onMapClick); draw(); }
 if (NAVER_KEY) {
