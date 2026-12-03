@@ -1,7 +1,7 @@
 // 국토부 실거래가 → data.js 생성.  실행: node fetch.mjs   (키는 .env, 원본 응답은 cache/ 에 저장돼 재실행이 빠름)
 import fs from 'node:fs';
 
-const env = Object.fromEntries(fs.readFileSync('.env', 'utf8').split(/\r?\n/).filter((l) => l.includes('='))
+const env = !fs.existsSync('.env') ? process.env : Object.fromEntries(fs.readFileSync('.env', 'utf8').split(/\r?\n/).filter((l) => l.includes('='))
   .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]));
 const NAVER_ID = 'm3hq0l6jv7';
 const GU = { 48121: '의창구', 48123: '성산구', 48125: '마산합포구', 48127: '마산회원구', 48129: '진해구' };
@@ -10,12 +10,13 @@ const SVC = {
   빌라: 'RTMSDataSvcRHTrade',
   주택: 'RTMSDataSvcSHTrade',
 };
-const now = new Date();
-const LAST_Y = now.getFullYear(), LAST_M = now.getMonth(); // 이번 달은 신고가 덜 됐으니 지난달까지
+const now = new Date(), prev = new Date(now.getFullYear(), now.getMonth() - 1, 1); // 이번 달은 신고가 덜 됐으니 지난달까지
+const LAST_Y = prev.getFullYear(), LAST_M = prev.getMonth() + 1;
 const YEARS = Array.from({ length: 10 }, (_, i) => LAST_Y - 9 + i);
 const MONTHS = [];
 for (const y of YEARS) for (let m = 1; m <= 12; m++) if (y < LAST_Y || m <= LAST_M) MONTHS.push(`${y}${String(m).padStart(2, '0')}`);
 
+const RECENT = MONTHS.slice(-3); // 신고 기한(30일)이 있어 최근 3개월은 매번 새로 받음
 fs.mkdirSync('cache', { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tag = (x, n) => (x.match(new RegExp(`<${n}>([^<]*)</${n}>`)) || [])[1]?.trim()
@@ -33,7 +34,7 @@ async function get(url, init, tries = 4) {
 // ---- 1. 실거래가 받기 (캐시) ----
 async function month(svc, lawd, ym) {
   const f = `cache/${svc}_${lawd}_${ym}.xml`;
-  if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8');
+  if (fs.existsSync(f) && !RECENT.includes(ym)) return fs.readFileSync(f, 'utf8');
   let all = '', page = 1, total = Infinity;
   while ((page - 1) * 1000 < total) {
     const x = await get(`https://apis.data.go.kr/1613000/${svc}/get${svc}?serviceKey=${encodeURIComponent(env.DATA_GO_KR_KEY)}&LAWD_CD=${lawd}&DEAL_YMD=${ym}&numOfRows=1000&pageNo=${page}`);
@@ -131,5 +132,7 @@ window.SOURCE = ${JSON.stringify(`국토교통부 실거래가 · ${MONTHS[0].sl
 window.DONGS = ${JSON.stringify(DONGS.filter(placed).map(({ name, gu, lat, lng, s, why }) => ({ name, gu, lat, lng, s, why })))};
 window.BUILDINGS = ${JSON.stringify(BUILDINGS.filter(placed).map(({ name, type, dong, lat, lng, s, n }) => ({ name, type, dong, lat, lng, s, n })))};
 `;
+// 키 만료·장애로 데이터가 크게 빠졌으면 기존 data.js를 덮어쓰지 않음
+if (failed.includes('아파트') || failed.includes('주택') || missed.length > 10) { console.error(`중단: 실패한 종류 [${failed}], 못 받은 달 ${missed.length}개 → data.js 유지`); process.exit(1); }
 fs.writeFileSync('data.js', out);
 console.log(`data.js 저장: 동 ${DONGS.filter(placed).length}, 건물 ${BUILDINGS.filter(placed).length}${failed.length ? ` (실패한 종류: ${failed.join(', ')})` : ''}`);
