@@ -82,6 +82,7 @@
     <div class="chips" id="mode"><button data-v="rate" class="on">상승률</button><button data-v="price">집값</button></div>
     <label>기간 <select id="period"><option value="9">10년 (2016→2025)</option><option value="5">5년</option><option value="1">1년</option></select></label>
     <div class="legend" id="legend"></div>
+    <div class="note" id="hint"></div>
   </div>
   <div id="panel"></div>
   <div id="rank">
@@ -184,20 +185,34 @@ function draw() {
   map.clear();
   const lv = level(), near = lv > 0; // 0: 동 시세, 1: 단지 수치만, 2: 단지 이름까지
   lastLv = lv;
-  if (!near) for (const d of DONGS) {
+  // 라벨 겹침 방지: 화면 픽셀 격자 한 칸에 하나만 (거래 많은 곳 우선). 가려진 곳은 더 확대하면 나타남
+  const W = 256 * 2 ** map.zoom(), seen = new Map();
+  const free = (lat, lng, cw, ch) => {
+    const sn = Math.sin((lat * Math.PI) / 180), x = ((lng + 180) / 360) * W, y = (0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * W;
+    const gx = Math.floor(x / cw), gy = Math.floor(y / ch);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
+      for (const [px, py] of seen.get(`${gx + i},${gy + j}`) || []) if (Math.abs(px - x) < cw && Math.abs(py - y) < ch) return false;
+    const k = `${gx},${gy}`; seen.set(k, [...(seen.get(k) || []), [x, y]]);
+    return true;
+  };
+  let hidden = 0;
+  if (!near) for (const d of [...DONGS].sort((a, b) => b.s.filter(Boolean).length - a.s.filter(Boolean).length)) {
+    if (!free(d.lat, d.lng, 110, 26)) { hidden++; continue; }
     const c = color(d, DONGS);
     map.circle(d.lat, d.lng, 650, c);
     const label = state.mode === 'rate' ? `${rate(d.s, state.period) >= 0 ? '+' : ''}${rate(d.s, state.period).toFixed(0)}%` : `${last(d.s)}`;
     map.html(d.lat, d.lng, `<div class="pill" style="background:${c};color:${textOn(c)}">${esc(d.name)} ${label}</div>`, tap(() => show(d)));
   }
-  if (near) for (const b of BUILDINGS.filter((x) => x.type !== '주택')) { // 단독은 지번이 가려져 동 평균뿐이라 확대 화면에선 제외
+  if (near) for (const b of BUILDINGS.filter((x) => x.type !== '주택').sort((a, b) => b.n - a.n)) { // 단독은 지번이 가려져 동 평균뿐이라 확대 화면에선 제외
+    if (!free(b.lat, b.lng, lv > 1 ? 150 : 58, 26)) { hidden++; continue; }
     const c = color(b, BUILDINGS), r = rate(b.s, state.period);
     const label = state.mode === 'rate' ? (ok(b) ? `${r >= 0 ? '+' : ''}${r.toFixed(0)}%` : `${(b.lt[1] / 10000).toFixed(1)}억 '${String(b.lt[0]).slice(2, 4)}.${String(b.lt[0]).slice(4, 6)}`) : `평당 ${last(b.s).toLocaleString()}`;
-    map.html(b.lat, b.lng, `<div class="pill bld" style="background:${c};color:${textOn(c)}" title="${esc(b.name)}">${lv > 1 ? `<span class="ico">🏢</span>${esc(b.name)} ` : ''}${label}</div>`, tap(() => show(b)));
+    map.html(b.lat, b.lng, `<div class="pill bld" style="background:${c};color:${textOn(c)}" title="${esc(b.name)}">${lv > 1 ? `<span class="ico">${b.type === "빌라" ? "🏘️" : "🏢"}</span>${esc(b.name)} ` : ''}${label}</div>`, tap(() => show(b)));
   }
   $('#legend').innerHTML = state.mode === 'rate'
     ? `<span>하락</span>${RATE_C.map((c) => `<i style="background:${c}"></i>`).join('')}<span>+45%↑</span>`
     : `<span>낮음</span>${PRICE_C.map((c) => `<i style="background:${c}"></i>`).join('')}<span>높음</span>`;
+  $('#hint').textContent = hidden ? `겹쳐서 ${hidden.toLocaleString()}곳 숨김 · 더 확대하면 보여요` : '';
 }
 
 let currentB = null;
@@ -289,7 +304,7 @@ if (window.SOURCE) { $('.sample').textContent = `출처: ${SOURCE}`; $('.sample'
 const CENTER = [35.215, 128.67], ZOOM = 12;
 const level = () => (map.zoom() >= 16 ? 2 : map.zoom() >= 14 ? 1 : 0);
 let lastLv = null;
-function start(make) { map = make($("#map"), CENTER, ZOOM, onMapClick); draw(); map.onZoom(() => level() !== lastLv && draw()); }
+function start(make) { map = make($("#map"), CENTER, ZOOM, onMapClick); draw(); map.onZoom(draw); } // 확대할 때마다 겹침을 다시 계산
 if (NAVER_KEY) {
   window.navermap_authFailure = () => { console.warn('[cw] naver auth failure'); const el = $('#map'), fresh = el.cloneNode(false); el.replaceWith(fresh); $('.sample').textContent = '⚠ 네이버 지도 인증 실패 → OSM 지도로 표시 중'; start(osmMap); };
   const sc = document.createElement('script');
