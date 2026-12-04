@@ -105,6 +105,14 @@ function terms(list) {
     return p.length >= 3 && q.length >= 3 ? +((median(q) / median(p) - 1) * 100).toFixed(1) : null;
   });
 }
+// 분기별 평당가 중앙값 (첫 달이 속한 분기부터). 거래 3건 미만인 분기는 null
+const qOf = (ymd) => { const ym = Math.floor(ymd / 100); return Math.floor(ym / 100) * 4 + Math.floor(((ym % 100) - 1) / 3); };
+const Q0 = qOf(+MONTHS[0] * 100 + 1), Q1 = qOf(+MONTHS.at(-1) * 100 + 1);
+function qseries(list) {
+  const b = {}; for (const t of list) (b[qOf(t.h[0])] ||= []).push(t.pp);
+  return Array.from({ length: Q1 - Q0 + 1 }, (_, i) => b[Q0 + i]?.length >= 3 ? Math.round(median(b[Q0 + i])) : null);
+}
+console.assert(qOf(20200315) === 2020 * 4 && qOf(20201231) === 2020 * 4 + 3, 'qOf');
 console.assert(mi(202001) === 2020 * 12 && mi(202012) - mi(202001) === 11, 'mi');
 const group = (list, k) => list.reduce((m, t) => ((m[k(t)] ||= []).push(t), m), {});
 const lastI = (s) => s.findLastIndex((v) => v != null);
@@ -129,7 +137,7 @@ async function geocode1(q) {
 const DONGS = [];
 for (const [k, list] of Object.entries(group(trades.filter((t) => t.type === '아파트'), (t) => `${t.gu}|${t.dong}`))) {
   const [gu, name] = k.split('|'), s = series(list);
-  if (usable(s)) DONGS.push({ name, gu, s, n: list.length, t: terms(list) });
+  if (usable(s)) DONGS.push({ name, gu, s, n: list.length, t: terms(list), q: qseries(list) });
 }
 const BUILDINGS = [];
 for (const list of Object.values(group(trades.filter((t) => t.type !== '주택'), (t) => t.key))) {
@@ -166,7 +174,8 @@ for (const b of BUILDINGS) b.hist = b.list.map((t) => t.h).sort((p, q) => q[0] -
 const out = `// 자동 생성 (node fetch.mjs). 출처: 국토교통부 실거래가. 값 = 연도별 평당가 중앙값(만원/3.3㎡), 거래 없는 해는 null.
 window.YEARS = ${JSON.stringify(YEARS)};
 window.SOURCE = ${JSON.stringify(`국토교통부 실거래가 · ${MONTHS[0].slice(0, 4)}.${MONTHS[0].slice(4)}~${MONTHS.at(-1).slice(0, 4)}.${MONTHS.at(-1).slice(4)}${failed.length ? ` · ${failed.join('·')} 제외` : ''}`)};
-window.DONGS = ${JSON.stringify(DONGS.filter(placed).map(({ name, gu, lat, lng, s, why, t }) => ({ name, gu, lat, lng, s, why, t })))};
+window.CITYQ = ${JSON.stringify({ q0: +MONTHS[0], q: qseries(trades.filter((t) => t.type === '아파트')), t: terms(trades.filter((t) => t.type === '아파트')) })}; // 도시 전체 아파트: 분기 시세(q0=시작 yyyymm), 정부별 상승률
+window.DONGS = ${JSON.stringify(DONGS.filter(placed).map(({ name, gu, lat, lng, s, why, t, q }) => ({ name, gu, lat, lng, s, why, t, q })))};
 window.BUILDINGS = ${JSON.stringify(BUILDINGS.filter(placed).map(({ name, type, dong, lat, lng, s, n, hist, approx, by, t }) => ({ name, type, dong, lat, lng, s, n, lt: hist[0], t, ...(by && { by }), ...(approx && { approx }) })))};
 `;
 // 키 만료·장애로 데이터가 크게 빠졌으면 기존 data.js를 덮어쓰지 않음

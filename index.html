@@ -61,7 +61,7 @@ document.write(`<script src="${CITY.dir}data.js"><\/script>`);
   .links a { text-align: center; padding: 8px; border-radius: 8px; background: #111827; color: #fff; text-decoration: none; font-size: 13px; }
   .up { color: #dc2626; } .down { color: #2563eb; }
   #rank { position: absolute; inset: 0; overflow: auto; background: #f9fafb; padding: 20px; display: none; z-index: 1100; }
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; max-width: 1200px; margin: 0 auto; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 20px; max-width: 1200px; margin: 0 auto; }
   .card { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 6px rgba(0,0,0,.08); }
   .card h3 { margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .row { display: grid; grid-template-columns: 28px 1fr 80px; gap: 8px; align-items: center; padding: 10px 4px; border-bottom: 1px solid #f3f4f6; cursor: pointer; }
@@ -87,6 +87,7 @@ document.write(`<script src="${CITY.dir}data.js"><\/script>`);
   table.ht tr[data-p] { cursor: pointer; } table.ht tr.sel td { background: #eff6ff; } table.ht .g { color: #6b7280; font-size: 11px; font-weight: 400; }
   .uq { position: absolute; top: 12px; right: 40px; display: flex; border: 1px solid #d1d5db; border-radius: 999px; overflow: hidden; }
   .uq button { border: 0; background: #fff; padding: 2px 9px; font: inherit; font-size: 12px; cursor: pointer; } .uq button.on { background: #111827; color: #fff; }
+  .card.city { grid-column: 1 / -1; }
   .terms { display: grid; gap: 4px; font-size: 13px; margin-top: 8px; } .terms > div { display: flex; gap: 6px; align-items: baseline; } .terms b { margin-left: auto; } .terms .g { color: #6b7280; font-size: 11px; }
   .li { display: flex; justify-content: space-between; gap: 8px; width: 100%; } .li > span:last-child { white-space: nowrap; }
   .r1 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -140,6 +141,7 @@ document.write(`<script src="${CITY.dir}data.js"><\/script>`);
   <div id="panel"></div>
   <div id="rank">
     <div class="cols">
+      <div class="card city" id="cityCard"></div>
       <div class="card"><h3>가장 많이 오른 동네</h3><div id="rankDong"></div></div>
       <div class="card"><h3>가장 많이 오른 건물 <span class="chips" id="typeF"><button class="on" data-v="">전체</button><button data-v="아파트">아파트</button><button data-v="빌라">빌라</button><button data-v="주택">주택</button></span></h3><div id="rankBld"></div></div>
     </div>
@@ -215,20 +217,28 @@ const where = (d) => esc(d.type ? `${d.type} · ${d.dong}${yrs(d)}` : d.gu);
 console.assert(bin(-5, RATE_TH) === 0 && bin(15, RATE_TH) === 2 && bin(99, RATE_TH) === 5, 'bin');
 console.assert(Math.round(rate([null, 100, 150], 9)) === 50 && Math.round(rate([100, 200, 150], 1)) === -25, 'rate');
 
-function spark(s) {
-  const W = 290, H = 110, P = 22, pts = s.map((v, i) => [i, v]).filter((p) => p[1] != null);
+// 시세 그래프 + 대통령 임기 구간(이름·그 임기 상승률). pts = [[연도(소수), 평당가]], t = 정부별 상승률
+const yf = (ym) => Math.floor(ym / 100) + ((ym % 100) - 1) / 12; // yyyymm → 연도(소수)
+const ptsOf = (d) => d.q ? d.q.map((v, i) => [yf(CITYQ.q0) + i / 4 + 1.5 / 12, v]) : d.s.map((v, i) => [YEARS[i] + 0.5, v]); // 분기(동·도시) 또는 연도(건물) 가운데
+function tchart(pts, t, W = 290, H = 160) {
+  pts = pts.filter((p) => p[1] != null);
+  if (!pts.length) return '';
+  const P = 26, TOP = 34, B = 16, X0 = YEARS[0], X1 = YEARS.at(-1) + 1;
   const vs = pts.map((p) => p[1]), lo = Math.min(...vs), hi = Math.max(...vs);
-  const x = (i) => P + (i / (s.length - 1)) * (W - 2 * P), y = (v) => H - P - ((v - lo) / (hi - lo || 1)) * (H - 2 * P);
-  const line = pts.map((p) => `${x(p[0])},${y(p[1])}`).join(' ');
-  const up = vs.at(-1) >= vs[0] ? '#dc2626' : '#2563eb';
-  const xm = (ym) => Math.min(W - P, Math.max(P, x(Math.floor(ym / 100) - YEARS[0] + ((ym % 100) - 6.5) / 12))); // 연 중앙값은 그해 가운데(6.5월)에 찍힘
-  const bands = TERMS.map(([, , a, b, c]) => `<rect x="${xm(a)}" y="0" width="${xm(b ?? 999912) - xm(a)}" height="${H - P + 4}" fill="${c}" opacity=".1"/>`).join('');
-  return `<svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="연도별 가격 추이">${bands}
-    <polyline points="${line}" fill="none" stroke="${up}" stroke-width="2.5"/>
-    ${pts.map((p) => `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="3" fill="${up}"><title>${YEARS[p[0]]}: ${p[1]}</title></circle>`).join('')}
-    <text x="${x(pts[0][0])}" y="${H - 4}" font-size="10" fill="#6b7280" text-anchor="middle">${YEARS[pts[0][0]]}</text>
-    <text x="${W - P}" y="${H - 4}" font-size="10" fill="#6b7280" text-anchor="middle">${YEARS.at(-1)}</text>
-    <text x="2" y="${y(hi) + 4}" font-size="10" fill="#6b7280">${hi}</text><text x="2" y="${y(lo) + 4}" font-size="10" fill="#6b7280">${lo}</text>
+  const x = (v) => P + ((v - X0) / (X1 - X0)) * (W - 2 * P), y = (v) => H - B - ((v - lo) / (hi - lo || 1)) * (H - B - TOP - 4);
+  const cx = (v) => Math.min(W - P, Math.max(P, x(v)));
+  const bands = TERMS.map(([n, , a, b, c], i) => {
+    const l = cx(yf(a)), r = cx(b ? yf(b) : X1), m = (l + r) / 2, v = t?.[i];
+    return `<rect x="${l}" y="2" width="${r - l}" height="${H - B - 2}" fill="${c}" opacity=".08"/>
+      <text x="${m}" y="14" font-size="10" font-weight="700" fill="${c}" text-anchor="middle">${n}</text>
+      <text x="${m}" y="27" font-size="11" font-weight="800" fill="${v == null ? '#9ca3af' : v >= 0 ? '#dc2626' : '#2563eb'}" text-anchor="middle">${v == null ? '-' : `${v >= 0 ? '+' : ''}${v.toFixed(0)}%`}</text>`;
+  }).join('');
+  const line = pts.map(([a, v]) => `${x(a)},${y(v)}`).join(' ');
+  return `<svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="가격 추이와 대통령 임기">${bands}
+    <polyline points="${line}" fill="none" stroke="#111827" stroke-width="2" stroke-linejoin="round"/>
+    ${pts.length <= 12 ? pts.map(([a, v]) => `<circle cx="${x(a)}" cy="${y(v)}" r="2.5" fill="#111827"/>`).join('') : ''}
+    ${YEARS.map((yr) => `<text x="${x(yr + 0.5)}" y="${H - 3}" font-size="9" fill="#6b7280" text-anchor="middle">'${String(yr).slice(2)}</text>`).join('')}
+    <text x="2" y="${y(hi) + 3}" font-size="9" fill="#6b7280">${hi}</text><text x="2" y="${y(lo) + 3}" font-size="9" fill="#6b7280">${lo}</text>
   </svg>`;
 }
 
@@ -316,8 +326,7 @@ function show(d) {
     <h2>${esc(d.name)}</h2><div class="sub">${where(d)}${d.n ? ` · 거래 ${d.n.toLocaleString()}건` : ''}${d.approx ? ' · 📍지번을 못 찾아 동 중심에 표시' : ''}</div>
     <div class="big">${perArea(d)}</div><div>${ok(d) ? `${esc($('#period').selectedOptions[0].text)} ${pct(r)}` : `<span class="note">${why(d)} 상승률은 계산하지 않았어요</span>`}</div>
     ${d.lt ? `<div class="last">최근 거래 <b>${day(d.lt[0])}</b> · <b>${won(d.lt[1])}</b> · ${sqm(d, d.lt[2])}${d.lt[3] ? ` · ${d.lt[3]}층` : ''}</div>` : ''}
-    ${spark(d.s)}
-    ${d.t ? `<div class="terms">${TERMS.map(([n, p, a, , c], i) => `<div><span style="color:${c}">●</span> ${n} <span class="g">${p}</span><b>${d.t[i] == null ? '<span class="g">거래 부족</span>' : pct(d.t[i])}</b></div>`).join('')}<div class="g">임기 첫 6개월 → 마지막 6개월 평당가 중앙값. 금리·공급 등 영향이 커서 정부 정책만의 효과는 아니에요</div></div>` : ''}
+    ${tchart(ptsOf(d), d.t)}<div class="note" style="font-size:11px">${d.q ? '분기별' : '연도별'} 평당가 중앙값(만원) · 임기 칸의 %: 첫 6개월 → 마지막 6개월 변화 · 금리·공급 영향이 커서 정책만의 효과는 아니에요</div>
     ${dong ? `<div class="why"><b>${esc(dong.name)} 요약</b><br>${esc(dong.why)}</div>` : ''}
     ${d.lt ? '<div id="hist" class="note">평형별 시세 불러오는 중…</div>' : ''}`;
   if (d.lt) history(BUILDINGS.indexOf(d), 15);
@@ -354,7 +363,7 @@ function showEmpty(lat, lng) {
       <a target="_blank" rel="noopener" href="https://www.zigbang.com/">직방</a>
       <a target="_blank" rel="noopener" href="https://www.peterpanz.com/">피터팬</a>
     </div>
-    ${near[1] < 0.02 ? `<div class="why"><b>근처 ${esc(near[0].name)} 시세</b> ${ok(near[0]) ? pct(R(near[0])) : ''}${spark(near[0].s)}${esc(near[0].why)}</div>` : ''}`;
+    ${near[1] < 0.02 ? `<div class="why"><b>근처 ${esc(near[0].name)} 시세</b> ${ok(near[0]) ? pct(R(near[0])) : ''}${tchart(ptsOf(near[0]), near[0].t)}${esc(near[0].why)}</div>` : ''}`;
 }
 
 function onMapClick(lat, lng) {
@@ -375,6 +384,11 @@ function rankRows(list, el) {
   el.querySelectorAll('.row').forEach((row) => row.onclick = () => { tab('map'); const d = list[row.dataset.i]; go(d); });
 }
 function drawRank() {
+  const W = Math.max(290, Math.min(1000, $('#cityCard').clientWidth - 32));
+  $('#cityCard').innerHTML = `<h3>${CITY.title} 아파트 평당가 · 대통령 임기별</h3>${tchart(ptsOf(CITYQ), CITYQ.t, W, W > 500 ? 220 : 170)}
+    <div class="chips" id="termC">${[['9', '10년 전체'], ['g0', '문재인 정부'], ['g1', '윤석열 정부'], ['g2', '이재명 정부']].map(([v, n]) => `<button data-v="${v}" class="${String(state.period) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <div class="note" style="margin-top:6px">누르면 아래 랭킹과 지도 색이 그 기간 기준으로 바뀌어요 · %는 임기 첫 6개월 → 마지막 6개월 평당가 중앙값 변화 · 금리·공급 등 영향이 커서 정부 정책만의 효과는 아니에요</div>`;
+  $('#termC').onclick = (e) => { if (!e.target.dataset.v) return; $('#period').value = e.target.dataset.v; $('#period').onchange({ target: $('#period') }); };
   rankRows(DONGS.filter((d) => ok(d) && pass(d)), $('#rankDong'));
   rankRows(BUILDINGS.filter((b) => ok(b) && pass(b) && (!state.type || b.type === state.type)), $('#rankBld'));
 }
