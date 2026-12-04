@@ -87,6 +87,7 @@ document.write(`<script src="${CITY.dir}data.js"><\/script>`);
   table.ht tr[data-p] { cursor: pointer; } table.ht tr.sel td { background: #eff6ff; } table.ht .g { color: #6b7280; font-size: 11px; font-weight: 400; }
   .uq { position: absolute; top: 12px; right: 40px; display: flex; border: 1px solid #d1d5db; border-radius: 999px; overflow: hidden; }
   .uq button { border: 0; background: #fff; padding: 2px 9px; font: inherit; font-size: 12px; cursor: pointer; } .uq button.on { background: #111827; color: #fff; }
+  .terms { display: grid; gap: 4px; font-size: 13px; margin-top: 8px; } .terms > div { display: flex; gap: 6px; align-items: baseline; } .terms b { margin-left: auto; } .terms .g { color: #6b7280; font-size: 11px; }
   .li { display: flex; justify-content: space-between; gap: 8px; width: 100%; } .li > span:last-child { white-space: nowrap; }
   .r1 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .note:empty { display: none; }
@@ -121,7 +122,7 @@ document.write(`<script src="${CITY.dir}data.js"><\/script>`);
   <div class="ctrl">
     <div class="search"><input id="q" type="search" placeholder="🔍 아파트·동 이름 검색" autocomplete="off" aria-label="아파트·동 이름 검색"><div id="qres"></div></div>
     <div class="r1"><div class="chips" id="mode"><button data-v="rate" class="on">상승률</button><button data-v="price">집값</button></div>
-    <label><span class="lbl">기간 </span><select id="period"><option value="9">10년 (2016→2025)</option><option value="5">5년</option><option value="1">1년</option></select></label></div>
+    <label><span class="lbl">기간 </span><select id="period"><option value="9">10년 (2016→2025)</option><option value="5">5년</option><option value="1">1년</option><optgroup label="정부별 (임기 첫 6개월→마지막 6개월)"><option value="g0">문재인 정부</option><option value="g1">윤석열 정부</option><option value="g2">이재명 정부</option></optgroup></select></label></div>
     <div class="legend" id="legend"></div>
     <div class="note" id="hint"></div>
     <details><summary>세부 조회</summary><div class="filt">
@@ -171,18 +172,23 @@ const won = (p) => p >= 10000 ? `${Math.floor(p / 10000)}억${p % 10000 ? ` ${(p
 const day = (d) => { const s = String(d); return `${s.slice(0, 4)}.${s.slice(4, 6)}.${s.slice(6)}`; };
 console.assert(won(32000) === '3억 2,000만원' && won(9500) === '9,500만원' && day(20240621) === '2024.06.21', 'won/day');
 function why(d) { // 상승률을 안 보여주는 이유
+  if (term() != null) return `${TERMS[term()][0]} 정부 임기 첫·마지막 6개월에 거래가 3건 미만이라`;
   const n = d.s.filter((v) => v != null).length;
   if (lastI(d.s) < d.s.length - 3) return `최근 3년(${YEARS.at(-3)}~) 동안 거래가 없어서`;
   return `10년 중 거래가 있는 해가 ${n}개 연도뿐이라`;
 }
 let TR; const trades = () => (TR ||= fetch(CITY.dir + 'trades.json').then((r) => r.json()));
-const ok = (d) => d.s.filter((v) => v != null).length >= 2 && lastI(d.s) >= d.s.length - 3;
+// 정부별: data의 t[i] = 임기 첫 6개월 → 마지막(진행 중이면 최근) 6개월 평당가 중앙값 변화율. 거래가 부족하면 null
+const TERMS = [['문재인', '더불어민주당', 201705, 202205, '#2563eb'], ['윤석열', '국민의힘', 202205, 202504, '#dc2626'], ['이재명', '더불어민주당', 202506, null, '#2563eb']];
+const term = () => typeof state.period === 'string' ? +state.period.slice(1) : null;
+const R = (d) => term() == null ? rate(d.s, state.period) : d.t?.[term()] ?? null;
+const ok = (d) => term() != null ? R(d) != null : d.s.filter((v) => v != null).length >= 2 && lastI(d.s) >= d.s.length - 3;
 const GRAY = '#9ca3af';
 // 세부 조회 조건 (빈 칸 = 제한 없음). 동은 종류 조건 없이 가격·상승률만 적용
 const F = { kind: '', pmin: null, pmax: null, rmin: null, recent: true };
 const pass = (d) => (!F.recent || lastI(d.s) >= d.s.length - 3)
   && (F.pmin == null || last(d.s) >= F.pmin) && (F.pmax == null || last(d.s) <= F.pmax)
-  && (F.rmin == null || (ok(d) && rate(d.s, state.period) >= F.rmin));
+  && (F.rmin == null || (ok(d) && R(d) >= F.rmin));
 // 평형: 아파트는 전용×1.33으로 공급평형 추정(84㎡→34평형), 빌라는 실평수
 const pyeong = (b, a) => Math.round((a * (b.type === '아파트' ? 1.33 : 1)) / 3.3058);
 const pyLabel = (b, p) => b.type === '아파트' ? `${p}평형` : `실 ${p}평`;
@@ -200,7 +206,7 @@ const NOW_Y = new Date().getFullYear(), age = (b) => b.by ? NOW_Y - b.by : null;
 const ageOk = (b) => (F.gmin == null && F.gmax == null) || (b.by != null && inR(age(b), F.gmin, F.gmax)); // 준공연도 모르면 연식 조건에서 제외
 const passB = (b) => b.type !== '주택' && (!F.kind || b.type === F.kind) && pass(b) && ageOk(b) && (!sizeF() || !!sizeHit(b));
 console.assert(pass({ s: [100, null, 200] }) && !pass({ s: [100, null, null, null] }), 'pass');
-const color = (d, list) => state.mode === 'rate' && !ok(d) ? GRAY : state.mode === 'rate' ? RATE_C[bin(rate(d.s, state.period), RATE_TH)] : priceColor(last(d.s), list);
+const color = (d, list) => state.mode === 'rate' && !ok(d) ? GRAY : state.mode === 'rate' ? RATE_C[bin(R(d), RATE_TH)] : priceColor(last(d.s), list);
 const textOn = (c) => ['#fde68a', '#fbbf24', '#dbeafe', '#93c5fd'].includes(c) ? '#111' : '#fff';
 const pct = (r) => `<span class="${r >= 0 ? 'up' : 'down'}">${r >= 0 ? '▲' : '▼'} ${Math.abs(r).toFixed(1)}%</span>`;
 const unit = (d) => `평당 ${last(d.s).toLocaleString()}만원${lastI(d.s) < d.s.length - 1 ? ` (${YEARS[lastI(d.s)]}년 거래)` : ''}`;
@@ -215,7 +221,9 @@ function spark(s) {
   const x = (i) => P + (i / (s.length - 1)) * (W - 2 * P), y = (v) => H - P - ((v - lo) / (hi - lo || 1)) * (H - 2 * P);
   const line = pts.map((p) => `${x(p[0])},${y(p[1])}`).join(' ');
   const up = vs.at(-1) >= vs[0] ? '#dc2626' : '#2563eb';
-  return `<svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="연도별 가격 추이">
+  const xm = (ym) => Math.min(W - P, Math.max(P, x(Math.floor(ym / 100) - YEARS[0] + ((ym % 100) - 6.5) / 12))); // 연 중앙값은 그해 가운데(6.5월)에 찍힘
+  const bands = TERMS.map(([, , a, b, c]) => `<rect x="${xm(a)}" y="0" width="${xm(b ?? 999912) - xm(a)}" height="${H - P + 4}" fill="${c}" opacity=".1"/>`).join('');
+  return `<svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="연도별 가격 추이">${bands}
     <polyline points="${line}" fill="none" stroke="${up}" stroke-width="2.5"/>
     ${pts.map((p) => `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="3" fill="${up}"><title>${YEARS[p[0]]}: ${p[1]}</title></circle>`).join('')}
     <text x="${x(pts[0][0])}" y="${H - 4}" font-size="10" fill="#6b7280" text-anchor="middle">${YEARS[pts[0][0]]}</text>
@@ -280,12 +288,12 @@ function draw() {
     if (!free(d.lat, d.lng, 110, 26)) { hidden++; continue; }
     const c = color(d, DONGS);
     map.circle(d.lat, d.lng, 650, c);
-    const label = state.mode === 'rate' ? `${rate(d.s, state.period) >= 0 ? '+' : ''}${rate(d.s, state.period).toFixed(0)}%` : `${last(d.s)}`;
+    const label = state.mode === 'rate' ? (ok(d) ? `${R(d) >= 0 ? '+' : ''}${R(d).toFixed(0)}%` : '-') : `${last(d.s)}`;
     map.html(d.lat, d.lng, `<div class="pill" style="background:${c};color:${textOn(c)}">${esc(d.name)} ${label}</div>`, tap(() => show(d)));
   }
   if (near) for (const b of BUILDINGS.filter((x) => (passB(x) && inView(x)) || x === currentB).sort((a, b) => (b === currentB) - (a === currentB) || b.n - a.n)) { // 단독은 지번이 가려져 동 평균뿐이라 확대 화면에선 제외. 선택한 곳은 조건과 무관하게 맨 먼저 표시
     if (!free(b.lat, b.lng, lv > 1 ? 150 : 58, 26)) { hidden++; continue; }
-    const c = color(b, BUILDINGS), r = rate(b.s, state.period);
+    const c = color(b, BUILDINGS), r = R(b);
     const label = state.mode === 'rate' ? (ok(b) ? `${r >= 0 ? '+' : ''}${r.toFixed(0)}%` : `${(b.lt[1] / 10000).toFixed(1)}억 '${String(b.lt[0]).slice(2, 4)}.${String(b.lt[0]).slice(4, 6)}`) : `평당 ${last(b.s).toLocaleString()}`;
     map.html(b.lat, b.lng, `<div class="pill bld" style="background:${c};color:${textOn(c)}" title="${esc(b.name)}">${lv > 1 ? `<span class="ico">${b.type === "빌라" ? "🏘️" : "🏢"}</span>${esc(b.name)} ` : ''}${label}</div>`, tap(() => show(b)));
   }
@@ -301,7 +309,7 @@ const sqm = (b, a) => PY ? pyLabel(b, pyeong(b, a)) : `${a}㎡`;
 const perArea = (d) => PY ? unit(d) : `㎡당 ${Math.round(last(d.s) / 3.3058).toLocaleString()}만원${lastI(d.s) < d.s.length - 1 ? ` (${YEARS[lastI(d.s)]}년 거래)` : ''}`;
 function show(d) {
   currentB = d;
-  const r = rate(d.s, state.period), dong = d.type ? DONGS.find((x) => x.name === d.dong) : d;
+  const r = R(d), dong = d.type ? DONGS.find((x) => x.name === d.dong) : d;
   $('#panel').style.display = 'block';
   $('#panel').innerHTML = `<button class="close" aria-label="닫기">×</button>
     <div class="uq" role="group" aria-label="면적 단위"><button data-u="0" class="${PY ? '' : 'on'}">㎡</button><button data-u="1" class="${PY ? 'on' : ''}">평</button></div>
@@ -309,6 +317,7 @@ function show(d) {
     <div class="big">${perArea(d)}</div><div>${ok(d) ? `${esc($('#period').selectedOptions[0].text)} ${pct(r)}` : `<span class="note">${why(d)} 상승률은 계산하지 않았어요</span>`}</div>
     ${d.lt ? `<div class="last">최근 거래 <b>${day(d.lt[0])}</b> · <b>${won(d.lt[1])}</b> · ${sqm(d, d.lt[2])}${d.lt[3] ? ` · ${d.lt[3]}층` : ''}</div>` : ''}
     ${spark(d.s)}
+    ${d.t ? `<div class="terms">${TERMS.map(([n, p, a, , c], i) => `<div><span style="color:${c}">●</span> ${n} <span class="g">${p}</span><b>${d.t[i] == null ? '<span class="g">거래 부족</span>' : pct(d.t[i])}</b></div>`).join('')}<div class="g">임기 첫 6개월 → 마지막 6개월 평당가 중앙값. 금리·공급 등 영향이 커서 정부 정책만의 효과는 아니에요</div></div>` : ''}
     ${dong ? `<div class="why"><b>${esc(dong.name)} 요약</b><br>${esc(dong.why)}</div>` : ''}
     ${d.lt ? '<div id="hist" class="note">평형별 시세 불러오는 중…</div>' : ''}`;
   if (d.lt) history(BUILDINGS.indexOf(d), 15);
@@ -345,7 +354,7 @@ function showEmpty(lat, lng) {
       <a target="_blank" rel="noopener" href="https://www.zigbang.com/">직방</a>
       <a target="_blank" rel="noopener" href="https://www.peterpanz.com/">피터팬</a>
     </div>
-    ${near[1] < 0.02 ? `<div class="why"><b>근처 ${esc(near[0].name)} 시세</b> ${pct(rate(near[0].s, state.period))}${spark(near[0].s)}${esc(near[0].why)}</div>` : ''}`;
+    ${near[1] < 0.02 ? `<div class="why"><b>근처 ${esc(near[0].name)} 시세</b> ${ok(near[0]) ? pct(R(near[0])) : ''}${spark(near[0].s)}${esc(near[0].why)}</div>` : ''}`;
 }
 
 function onMapClick(lat, lng) {
@@ -355,7 +364,7 @@ function onMapClick(lat, lng) {
 }
 
 function rankRows(list, el) {
-  const rows = list.map((d) => [d, rate(d.s, state.period)]).sort((a, b) => b[1] - a[1]).slice(0, 50);
+  const rows = list.map((d) => [d, R(d)]).sort((a, b) => b[1] - a[1]).slice(0, 50);
   const max = Math.max(...rows.map((r) => Math.abs(r[1])), 1);
   el.innerHTML = rows.map(([d, r], i) => `<div class="row" data-i="${list.indexOf(d)}">
     <span class="n">${i + 1}</span>
@@ -366,7 +375,7 @@ function rankRows(list, el) {
   el.querySelectorAll('.row').forEach((row) => row.onclick = () => { tab('map'); const d = list[row.dataset.i]; go(d); });
 }
 function drawRank() {
-  rankRows(DONGS.filter(pass), $('#rankDong'));
+  rankRows(DONGS.filter((d) => ok(d) && pass(d)), $('#rankDong'));
   rankRows(BUILDINGS.filter((b) => ok(b) && pass(b) && (!state.type || b.type === state.type)), $('#rankBld'));
 }
 
@@ -384,7 +393,7 @@ function search() {
   return res;
 }
 function showList() {
-  const r = (b) => ok(b) ? rate(b.s, state.period) : -Infinity;
+  const r = (b) => ok(b) ? R(b) : -Infinity;
   const l = BUILDINGS.filter(passB).sort(state.mode === 'rate' ? (a, b) => r(b) - r(a) : (a, b) => last(b.s) - last(a.s));
   $('#panel').style.display = 'block';
   $('#panel').innerHTML = `<button class="close" aria-label="닫기">×</button><h2>조건에 맞는 단지 ${l.length.toLocaleString()}곳</h2>
@@ -421,7 +430,7 @@ document.querySelector('.tabs').onclick = (e) => e.target.dataset.tab && tab(e.t
 chips($('#mode'), 'mode', draw);
 chips($('#typeF'), 'type', drawRank);
 chips($('#kind'), 'kind', () => { F.kind = state.kind; draw(); });
-$('#period').onchange = (e) => { state.period = +e.target.value; draw(); drawRank(); $('#panel').style.display = 'none'; };
+$('#period').onchange = (e) => { state.period = e.target.value[0] === 'g' ? e.target.value : +e.target.value; draw(); drawRank(); $('#panel').style.display = 'none'; };
 $('#panel').onclick = (e) => {
   if (e.target.classList.contains('close')) $('#panel').style.display = 'none';
   if (e.target.dataset.u && +e.target.dataset.u !== +PY) { PY = !PY; const h = H; show(currentB); if (h[0] === BUILDINGS.indexOf(currentB)) history(...h); }

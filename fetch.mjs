@@ -92,6 +92,20 @@ function series(list) {
 }
 const mode = (a) => { const c = {}; let best = null; for (const v of a) if ((c[v] = (c[v] || 0) + 1) > (c[best] || 0)) best = v; return best; }; // 준공연도: 단지 안에서 가장 많이 나온 값
 console.assert(mode([2001, 2005, 2005]) === 2005 && mode([]) === null, 'mode');
+// 정부별 상승률: 임기 첫 6개월 vs 마지막 6개월(진행 중이면 최근 6개월) 평당가 중앙값. 각 구간 거래 3건 미만이면 null
+const TERMS = [[201705, 202205], [202205, 202504], [202506, 999999]]; // 문재인, 윤석열(파면 2025.4), 이재명 (취임월 기준)
+const mi = (ym) => Math.floor(ym / 100) * 12 + (ym % 100) - 1; // yyyymm → 월 번호
+const LAST_MI = mi(LAST_Y * 100 + LAST_M);
+function terms(list) {
+  return TERMS.map(([a, b]) => {
+    const s0 = mi(a), e0 = Math.min(mi(b), LAST_MI);
+    if (e0 - s0 < 11) return null; // 1년도 안 됐으면 비교 안 함
+    const pick = (lo, hi) => list.filter((t) => { const m = mi(Math.floor(t.h[0] / 100)); return m >= lo && m <= hi; }).map((t) => t.pp);
+    const p = pick(s0, s0 + 5), q = pick(e0 - 5, e0);
+    return p.length >= 3 && q.length >= 3 ? +((median(q) / median(p) - 1) * 100).toFixed(1) : null;
+  });
+}
+console.assert(mi(202001) === 2020 * 12 && mi(202012) - mi(202001) === 11, 'mi');
 const group = (list, k) => list.reduce((m, t) => ((m[k(t)] ||= []).push(t), m), {});
 const lastI = (s) => s.findLastIndex((v) => v != null);
 const usable = (s) => lastI(s) >= s.length - 3 && s.filter((v) => v != null).length >= 3; // 최근 3년 안에 거래 있고 3개 연도 이상
@@ -115,16 +129,16 @@ async function geocode1(q) {
 const DONGS = [];
 for (const [k, list] of Object.entries(group(trades.filter((t) => t.type === '아파트'), (t) => `${t.gu}|${t.dong}`))) {
   const [gu, name] = k.split('|'), s = series(list);
-  if (usable(s)) DONGS.push({ name, gu, s, n: list.length });
+  if (usable(s)) DONGS.push({ name, gu, s, n: list.length, t: terms(list) });
 }
 const BUILDINGS = [];
 for (const list of Object.values(group(trades.filter((t) => t.type !== '주택'), (t) => t.key))) {
   const t = list[0], s = series(list);
-  BUILDINGS.push({ name: t.name || `${t.dong} ${t.jibun}`, type: t.type, gu: t.gu, dong: t.dong, jibun: t.jibun, s, n: list.length, list, by: mode(list.map((x) => x.by).filter(Boolean)) });
+  BUILDINGS.push({ name: t.name || `${t.dong} ${t.jibun}`, type: t.type, gu: t.gu, dong: t.dong, jibun: t.jibun, s, n: list.length, list, by: mode(list.map((x) => x.by).filter(Boolean)), t: terms(list) });
 }
 for (const [k, list] of Object.entries(group(trades.filter((t) => t.type === '주택'), (t) => `${t.gu}|${t.dong}`))) {
   const [gu, dong] = k.split('|'), s = series(list);
-  if (usable(s) && list.length >= 10) BUILDINGS.push({ name: `${dong} 단독·다가구 평균`, type: '주택', gu, dong, s, n: list.length, area: true, list });
+  if (usable(s) && list.length >= 10) BUILDINGS.push({ name: `${dong} 단독·다가구 평균`, type: '주택', gu, dong, s, n: list.length, area: true, list, t: terms(list) });
 }
 
 console.log(`좌표 변환: 동 ${DONGS.length}곳, 건물 ${BUILDINGS.length}곳`);
@@ -152,8 +166,8 @@ for (const b of BUILDINGS) b.hist = b.list.map((t) => t.h).sort((p, q) => q[0] -
 const out = `// 자동 생성 (node fetch.mjs). 출처: 국토교통부 실거래가. 값 = 연도별 평당가 중앙값(만원/3.3㎡), 거래 없는 해는 null.
 window.YEARS = ${JSON.stringify(YEARS)};
 window.SOURCE = ${JSON.stringify(`국토교통부 실거래가 · ${MONTHS[0].slice(0, 4)}.${MONTHS[0].slice(4)}~${MONTHS.at(-1).slice(0, 4)}.${MONTHS.at(-1).slice(4)}${failed.length ? ` · ${failed.join('·')} 제외` : ''}`)};
-window.DONGS = ${JSON.stringify(DONGS.filter(placed).map(({ name, gu, lat, lng, s, why }) => ({ name, gu, lat, lng, s, why })))};
-window.BUILDINGS = ${JSON.stringify(BUILDINGS.filter(placed).map(({ name, type, dong, lat, lng, s, n, hist, approx, by }) => ({ name, type, dong, lat, lng, s, n, lt: hist[0], ...(by && { by }), ...(approx && { approx }) })))};
+window.DONGS = ${JSON.stringify(DONGS.filter(placed).map(({ name, gu, lat, lng, s, why, t }) => ({ name, gu, lat, lng, s, why, t })))};
+window.BUILDINGS = ${JSON.stringify(BUILDINGS.filter(placed).map(({ name, type, dong, lat, lng, s, n, hist, approx, by, t }) => ({ name, type, dong, lat, lng, s, n, lt: hist[0], t, ...(by && { by }), ...(approx && { approx }) })))};
 `;
 // 키 만료·장애로 데이터가 크게 빠졌으면 기존 data.js를 덮어쓰지 않음
 if (failed.includes('아파트') || failed.includes('주택') || missed.length > 10) { console.error(`중단: 실패한 종류 [${failed}], 못 받은 달 ${missed.length}개 → data.js 유지`); process.exit(1); }
