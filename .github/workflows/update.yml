@@ -11,7 +11,7 @@ permissions:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150 # 처음 대구 전체 수집 시 오래 걸림
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,7 +23,14 @@ jobs:
           path: cache
           key: rtms-${{ github.run_id }}
           restore-keys: rtms-
-      - run: node fetch.mjs
+      # 도시별로 따로 실행: 한 도시가 실패해도(기존 데이터 유지) 다른 도시는 갱신
+      - run: node fetch.mjs changwon
+        continue-on-error: true
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          NCP_CLIENT_SECRET: ${{ secrets.NCP_CLIENT_SECRET }}
+      - run: node fetch.mjs daegu
+        continue-on-error: true
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           NCP_CLIENT_SECRET: ${{ secrets.NCP_CLIENT_SECRET }}
@@ -31,7 +38,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data.js geocache.json trades.json
+          git add data.js geocache.json trades.json daegu/
           git diff --cached --quiet && echo "변경 없음" && exit 0
           git commit -m "실거래가 자동 업데이트 $(date +%Y-%m-%d)"
           git push

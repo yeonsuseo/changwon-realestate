@@ -1,10 +1,18 @@
-// 국토부 실거래가 → data.js 생성.  실행: node fetch.mjs   (키는 .env, 원본 응답은 cache/ 에 저장돼 재실행이 빠름)
+// 국토부 실거래가 → data.js 생성.  실행: node fetch.mjs [changwon|daegu]   (키는 .env, 원본 응답은 cache/ 에 저장돼 재실행이 빠름)
 import fs from 'node:fs';
 
 const env = !fs.existsSync('.env') ? process.env : Object.fromEntries(fs.readFileSync('.env', 'utf8').split(/\r?\n/).filter((l) => l.includes('='))
   .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]));
 const NAVER_ID = 'm3hq0l6jv7';
-const GU = { 48121: '의창구', 48123: '성산구', 48125: '마산합포구', 48127: '마산회원구', 48129: '진해구' };
+const CITIES = {
+  changwon: { pre: '경상남도 창원시', out: '.', GU: { 48121: '의창구', 48123: '성산구', 48125: '마산합포구', 48127: '마산회원구', 48129: '진해구' } },
+  // 군위군은 2023.7 대구 편입(27720). 편입 전 거래는 경북 코드라 빠짐
+  daegu: { pre: '대구광역시', out: 'daegu', GU: { 27110: '중구', 27140: '동구', 27170: '서구', 27200: '남구', 27230: '북구', 27260: '수성구', 27290: '달서구', 27710: '달성군', 27720: '군위군' } },
+};
+const CITY = CITIES[process.argv[2] || 'changwon'];
+if (!CITY) throw new Error(`도시 이름: ${Object.keys(CITIES).join(', ')}`);
+const { GU, pre: PRE, out: OUT } = CITY;
+fs.mkdirSync(OUT, { recursive: true });
 const SVC = {
   아파트: 'RTMSDataSvcAptTrade', // 상세(Dev)는 하루 35회 한도라 기본 사용
   빌라: 'RTMSDataSvcRHTrade2', // 엔드포인트 끝에 2가 붙음
@@ -85,10 +93,14 @@ const lastI = (s) => s.findLastIndex((v) => v != null);
 const usable = (s) => lastI(s) >= s.length - 3 && s.filter((v) => v != null).length >= 3; // 최근 3년 안에 거래 있고 3개 연도 이상
 
 // ---- 3. 좌표 (캐시) ----
-const GEO_F = 'geocache.json';
+const GEO_F = `${OUT}/geocache.json`;
 const geo = fs.existsSync(GEO_F) ? JSON.parse(fs.readFileSync(GEO_F, 'utf8')) : {};
+let geoFail = 0;
 async function geocode(q) {
   if (q in geo) return geo[q];
+  try { return await geocode1(q); } catch { geoFail++; return null; } // 한도 초과 등: 저장 안 하고 다음 실행 때 다시 시도
+}
+async function geocode1(q) {
   const r = JSON.parse(await get(`https://maps.apigw.ntruss.com/map-geocode/v2/geocode?query=${encodeURIComponent(q)}`,
     { headers: { 'x-ncp-apigw-api-key-id': NAVER_ID, 'x-ncp-apigw-api-key': env.NCP_CLIENT_SECRET } }));
   const a = r.addresses?.[0];
@@ -112,10 +124,11 @@ for (const [k, list] of Object.entries(group(trades.filter((t) => t.type === '�
 }
 
 console.log(`좌표 변환: 동 ${DONGS.length}곳, 건물 ${BUILDINGS.length}곳`);
-const geoJobs = [...DONGS.map((d) => [d, `경상남도 창원시 ${d.gu} ${d.name}`]),
-  ...BUILDINGS.map((b) => [b, b.area ? `경상남도 창원시 ${b.gu} ${b.dong}` : `경상남도 창원시 ${b.gu} ${b.dong} ${b.jibun}`])];
+const geoJobs = [...DONGS.map((d) => [d, `${PRE} ${d.gu} ${d.name}`]),
+  ...BUILDINGS.map((b) => [b, b.area ? `${PRE} ${b.gu} ${b.dong}` : `${PRE} ${b.gu} ${b.dong} ${b.jibun}`])];
 await pool(geoJobs, 5, async ([o, q]) => { const c = await geocode(q); if (c) [o.lat, o.lng] = c; });
 fs.writeFileSync(GEO_F, JSON.stringify(geo));
+if (geoFail) console.warn(`좌표 요청 실패 ${geoFail}건 (NCP 한도 확인) → 다음 실행 때 다시 시도`);
 const placed = (o) => o.lat != null;
 const lost = [...DONGS, ...BUILDINGS].filter((o) => !placed(o));
 if (lost.length) console.warn(`좌표 못 찾음 ${lost.length}곳 (지도에서 제외):`, lost.slice(0, 10).map((o) => `${o.dong || o.name} ${o.jibun || ''}`).join(', '));
@@ -138,6 +151,6 @@ window.BUILDINGS = ${JSON.stringify(BUILDINGS.filter(placed).map(({ name, type, 
 `;
 // 키 만료·장애로 데이터가 크게 빠졌으면 기존 data.js를 덮어쓰지 않음
 if (failed.includes('아파트') || failed.includes('주택') || missed.length > 10) { console.error(`중단: 실패한 종류 [${failed}], 못 받은 달 ${missed.length}개 → data.js 유지`); process.exit(1); }
-fs.writeFileSync('data.js', out);
-fs.writeFileSync('trades.json', JSON.stringify(BUILDINGS.filter(placed).map((b) => b.hist)));
+fs.writeFileSync(`${OUT}/data.js`, out);
+fs.writeFileSync(`${OUT}/trades.json`, JSON.stringify(BUILDINGS.filter(placed).map((b) => b.hist)));
 console.log(`data.js 저장: 동 ${DONGS.filter(placed).length}, 건물 ${BUILDINGS.filter(placed).length}${failed.length ? ` (실패한 종류: ${failed.join(', ')})` : ''}`);
