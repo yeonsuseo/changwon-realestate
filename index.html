@@ -130,6 +130,7 @@ document.write(`<script src="${CITY.dir}data.js"><\/script>`);
       <label>집값 <input id="amin" type="number" min="0" step="0.5" placeholder="최소"> ~ <input id="amax" type="number" min="0" step="0.5" placeholder="최대"> 억</label>
       <label>평수 <input id="zmin" type="number" min="0" step="5" placeholder="최소"> ~ <input id="zmax" type="number" min="0" step="5" placeholder="최대"> 평</label>
       <div class="note">집값·평수는 평형별 최근 거래가 기준 · 아파트는 공급평형(추정), 빌라는 실평수</div>
+      <label>연식 <input id="gmin" type="number" min="0" step="5" placeholder="최소"> ~ <input id="gmax" type="number" min="0" step="5" placeholder="최대"> 년</label>
       <label>상승률 <input id="rmin" type="number" step="5" placeholder="예: 30"> % 이상</label>
       <label><input type="checkbox" id="recent" checked> 최근 3년 거래 없는 곳 숨기기</label>
       <div class="fbar"><b id="cnt"></b><button id="list">목록</button><button id="reset">초기화</button></div>
@@ -195,13 +196,16 @@ const sizes = () => (SZ ||= trades().then((T) => T.forEach((list, i) => {
 const inR = (v, lo, hi) => (lo == null || v >= lo) && (hi == null || v <= hi);
 const sizeF = () => [F.amin, F.amax, F.zmin, F.zmax].some((v) => v != null);
 const sizeHit = (b) => (b.sz || []).find((g) => inR(g.price / 10000, F.amin, F.amax) && inR(g.p, F.zmin, F.zmax));
-const passB = (b) => b.type !== '주택' && (!F.kind || b.type === F.kind) && pass(b) && (!sizeF() || !!sizeHit(b));
+const NOW_Y = new Date().getFullYear(), age = (b) => b.by ? NOW_Y - b.by : null; // 준공 후 몇 년
+const ageOk = (b) => (F.gmin == null && F.gmax == null) || (b.by != null && inR(age(b), F.gmin, F.gmax)); // 준공연도 모르면 연식 조건에서 제외
+const passB = (b) => b.type !== '주택' && (!F.kind || b.type === F.kind) && pass(b) && ageOk(b) && (!sizeF() || !!sizeHit(b));
 console.assert(pass({ s: [100, null, 200] }) && !pass({ s: [100, null, null, null] }), 'pass');
 const color = (d, list) => state.mode === 'rate' && !ok(d) ? GRAY : state.mode === 'rate' ? RATE_C[bin(rate(d.s, state.period), RATE_TH)] : priceColor(last(d.s), list);
 const textOn = (c) => ['#fde68a', '#fbbf24', '#dbeafe', '#93c5fd'].includes(c) ? '#111' : '#fff';
 const pct = (r) => `<span class="${r >= 0 ? 'up' : 'down'}">${r >= 0 ? '▲' : '▼'} ${Math.abs(r).toFixed(1)}%</span>`;
 const unit = (d) => `평당 ${last(d.s).toLocaleString()}만원${lastI(d.s) < d.s.length - 1 ? ` (${YEARS[lastI(d.s)]}년 거래)` : ''}`;
-const where = (d) => esc(d.type ? `${d.type} · ${d.dong}` : d.gu);
+const yrs = (b) => !b.by ? '' : age(b) <= 0 ? ` · ${b.by}년 신축` : ` · ${b.by}년 준공(${age(b)}년)`;
+const where = (d) => esc(d.type ? `${d.type} · ${d.dong}${yrs(d)}` : d.gu);
 console.assert(bin(-5, RATE_TH) === 0 && bin(15, RATE_TH) === 2 && bin(99, RATE_TH) === 5, 'bin');
 console.assert(Math.round(rate([null, 100, 150], 9)) === 50 && Math.round(rate([100, 200, 150], 1)) === -25, 'rate');
 
@@ -385,20 +389,20 @@ function showList() {
   $('#panel').style.display = 'block';
   $('#panel').innerHTML = `<button class="close" aria-label="닫기">×</button><h2>조건에 맞는 단지 ${l.length.toLocaleString()}곳</h2>
     <div class="sub">${state.mode === 'rate' ? '상승률' : '평당가'} 높은 순${l.length > 200 ? ' · 상위 200곳' : ''}</div>
-    ${l.slice(0, 200).map((b, i) => `<button class="li" data-i="${i}"><span>${esc(b.name)} <span class="g">${esc(b.dong)} · ${sizeF() && sizeHit(b) ? `${pyLabel(b, sizeHit(b).p)} ${won(sizeHit(b).price)}` : `평당 ${last(b.s).toLocaleString()}`}</span></span>${ok(b) ? pct(r(b)) : '<span class="g">-</span>'}</button>`).join('')}`;
+    ${l.slice(0, 200).map((b, i) => `<button class="li" data-i="${i}"><span>${esc(b.name)} <span class="g">${esc(b.dong)}${b.by ? ` · ${Math.max(age(b), 0)}년` : ''} · ${sizeF() && sizeHit(b) ? `${pyLabel(b, sizeHit(b).p)} ${won(sizeHit(b).price)}` : `평당 ${last(b.s).toLocaleString()}`}</span></span>${ok(b) ? pct(r(b)) : '<span class="g">-</span>'}</button>`).join('')}`;
   $('#panel').querySelectorAll('.li').forEach((x) => x.onclick = () => go(l[x.dataset.i]));
 }
 async function readF() {
   const n = (id) => $(id).value === '' ? null : +$(id).value;
-  Object.assign(F, { pmin: n('#pmin'), pmax: n('#pmax'), rmin: n('#rmin'), amin: n('#amin'), amax: n('#amax'), zmin: n('#zmin'), zmax: n('#zmax'), recent: $('#recent').checked });
+  Object.assign(F, { pmin: n('#pmin'), pmax: n('#pmax'), rmin: n('#rmin'), amin: n('#amin'), amax: n('#amax'), zmin: n('#zmin'), zmax: n('#zmax'), gmin: n('#gmin'), gmax: n('#gmax'), recent: $('#recent').checked });
   if (sizeF()) { $('#cnt').textContent = '불러오는 중…'; try { await sizes(); } catch { $('#cnt').textContent = '거래 자료를 못 불러왔어요'; return; } }
   draw(); if ($('#rank').style.display === 'block') drawRank();
 }
 $('#q').oninput = search;
 $('#q').onkeydown = (e) => { if (e.key === 'Enter') { const r = search(); if (r[0]) { go(r[0]); $('#q').value = ''; search(); } } if (e.key === 'Escape') { $('#q').value = ''; search(); } };
-['#pmin', '#pmax', '#rmin', '#amin', '#amax', '#zmin', '#zmax', '#recent'].forEach((id) => $(id).oninput = readF);
+['#pmin', '#pmax', '#rmin', '#amin', '#amax', '#zmin', '#zmax', '#gmin', '#gmax', '#recent'].forEach((id) => $(id).oninput = readF);
 $('#list').onclick = showList;
-$('#reset').onclick = () => { ['#pmin', '#pmax', '#rmin', '#amin', '#amax', '#zmin', '#zmax'].forEach((id) => $(id).value = ''); $('#recent').checked = true; $('#kind button').click(); readF(); };
+$('#reset').onclick = () => { ['#pmin', '#pmax', '#rmin', '#amin', '#amax', '#zmin', '#zmax', '#gmin', '#gmax'].forEach((id) => $(id).value = ''); $('#recent').checked = true; $('#kind button').click(); readF(); };
 
 function tab(t) {
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));

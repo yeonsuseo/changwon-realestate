@@ -78,7 +78,7 @@ for (const [type, svc] of Object.entries(SVC)) {
       trades.push({
         type, gu: GU[lawd], dong, jibun, name,
         key: type === '아파트' ? tag(it, 'aptSeq') || `${lawd}-${dong}-${name}` : `${lawd}-${dong}-${jibun}-${name}`,
-        y: +ym.slice(0, 4), pp: price / (area / 3.3058),
+        y: +ym.slice(0, 4), pp: price / (area / 3.3058), by: +tag(it, 'buildYear') || null,
         h: [+`${ym}${tag(it, 'dealDay').padStart(2, '0')}`, price, +area.toFixed(1), +tag(it, 'floor') || null], // 거래내역: 날짜, 가격(만원), 면적, 층
       });
     }
@@ -90,6 +90,8 @@ console.log(`거래 ${trades.length.toLocaleString()}건`); if (missed.length) c
 function series(list) {
   return YEARS.map((y) => { const v = list.filter((t) => t.y === y).map((t) => t.pp); return v.length ? Math.round(median(v)) : null; });
 }
+const mode = (a) => { const c = {}; let best = null; for (const v of a) if ((c[v] = (c[v] || 0) + 1) > (c[best] || 0)) best = v; return best; }; // 준공연도: 단지 안에서 가장 많이 나온 값
+console.assert(mode([2001, 2005, 2005]) === 2005 && mode([]) === null, 'mode');
 const group = (list, k) => list.reduce((m, t) => ((m[k(t)] ||= []).push(t), m), {});
 const lastI = (s) => s.findLastIndex((v) => v != null);
 const usable = (s) => lastI(s) >= s.length - 3 && s.filter((v) => v != null).length >= 3; // 최근 3년 안에 거래 있고 3개 연도 이상
@@ -118,7 +120,7 @@ for (const [k, list] of Object.entries(group(trades.filter((t) => t.type === '�
 const BUILDINGS = [];
 for (const list of Object.values(group(trades.filter((t) => t.type !== '주택'), (t) => t.key))) {
   const t = list[0], s = series(list);
-  BUILDINGS.push({ name: t.name || `${t.dong} ${t.jibun}`, type: t.type, gu: t.gu, dong: t.dong, jibun: t.jibun, s, n: list.length, list });
+  BUILDINGS.push({ name: t.name || `${t.dong} ${t.jibun}`, type: t.type, gu: t.gu, dong: t.dong, jibun: t.jibun, s, n: list.length, list, by: mode(list.map((x) => x.by).filter(Boolean)) });
 }
 for (const [k, list] of Object.entries(group(trades.filter((t) => t.type === '주택'), (t) => `${t.gu}|${t.dong}`))) {
   const [gu, dong] = k.split('|'), s = series(list);
@@ -151,7 +153,7 @@ const out = `// 자동 생성 (node fetch.mjs). 출처: 국토교통부 실거�
 window.YEARS = ${JSON.stringify(YEARS)};
 window.SOURCE = ${JSON.stringify(`국토교통부 실거래가 · ${MONTHS[0].slice(0, 4)}.${MONTHS[0].slice(4)}~${MONTHS.at(-1).slice(0, 4)}.${MONTHS.at(-1).slice(4)}${failed.length ? ` · ${failed.join('·')} 제외` : ''}`)};
 window.DONGS = ${JSON.stringify(DONGS.filter(placed).map(({ name, gu, lat, lng, s, why }) => ({ name, gu, lat, lng, s, why })))};
-window.BUILDINGS = ${JSON.stringify(BUILDINGS.filter(placed).map(({ name, type, dong, lat, lng, s, n, hist, approx }) => ({ name, type, dong, lat, lng, s, n, lt: hist[0], ...(approx && { approx }) })))};
+window.BUILDINGS = ${JSON.stringify(BUILDINGS.filter(placed).map(({ name, type, dong, lat, lng, s, n, hist, approx, by }) => ({ name, type, dong, lat, lng, s, n, lt: hist[0], ...(by && { by }), ...(approx && { approx }) })))};
 `;
 // 키 만료·장애로 데이터가 크게 빠졌으면 기존 data.js를 덮어쓰지 않음
 if (failed.includes('아파트') || failed.includes('주택') || missed.length > 10) { console.error(`중단: 실패한 종류 [${failed}], 못 받은 달 ${missed.length}개 → data.js 유지`); process.exit(1); }
