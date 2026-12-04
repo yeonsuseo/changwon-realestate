@@ -16,8 +16,9 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-// 도시 선택: ?c=daegu → daegu/data.js. 기본은 창원(루트)
-const CITIES = { changwon: { name: '창원', title: '창원시', dir: '', center: [35.215, 128.67], zoom: 12 }, daegu: { name: '대구', title: '대구', dir: 'daegu/', center: [35.86, 128.58], zoom: 12 } };
+// 도시 선택: ?c=daegu → daegu/data.js (울산·경주도 같음). 기본은 창원(루트)
+const CITIES = { changwon: { name: '창원', title: '창원시', dir: '', center: [35.215, 128.67], zoom: 12 }, daegu: { name: '대구', title: '대구', dir: 'daegu/', center: [35.86, 128.58], zoom: 12 },
+  ulsan: { name: '울산', title: '울산', dir: 'ulsan/', center: [35.55, 129.3], zoom: 12 }, gyeongju: { name: '경주', title: '경주시', dir: 'gyeongju/', center: [35.84, 129.22], zoom: 12 } };
 const CITY_ID = new URLSearchParams(location.search).get('c') in CITIES ? new URLSearchParams(location.search).get('c') : 'changwon', CITY = CITIES[CITY_ID];
 document.write(`<script src="${CITY.dir}data.js"><\/script>`);
 </script>
@@ -300,7 +301,7 @@ function show(d) {
   $('#panel').style.display = 'block';
   $('#panel').innerHTML = `<button class="close" aria-label="닫기">×</button>
     <div class="uq" role="group" aria-label="면적 단위"><button data-u="0" class="${PY ? '' : 'on'}">㎡</button><button data-u="1" class="${PY ? 'on' : ''}">평</button></div>
-    <h2>${esc(d.name)}</h2><div class="sub">${where(d)}${d.n ? ` · 거래 ${d.n.toLocaleString()}건` : ''}</div>
+    <h2>${esc(d.name)}</h2><div class="sub">${where(d)}${d.n ? ` · 거래 ${d.n.toLocaleString()}건` : ''}${d.approx ? ' · 📍지번을 못 찾아 동 중심에 표시' : ''}</div>
     <div class="big">${perArea(d)}</div><div>${ok(d) ? `${esc($('#period').selectedOptions[0].text)} ${pct(r)}` : `<span class="note">${why(d)} 상승률은 계산하지 않았어요</span>`}</div>
     ${d.lt ? `<div class="last">최근 거래 <b>${day(d.lt[0])}</b> · <b>${won(d.lt[1])}</b> · ${sqm(d, d.lt[2])}${d.lt[3] ? ` · ${d.lt[3]}층` : ''}</div>` : ''}
     ${spark(d.s)}

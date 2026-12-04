@@ -34,11 +34,21 @@ jobs:
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           NCP_CLIENT_SECRET: ${{ secrets.NCP_CLIENT_SECRET }}
+      - run: node fetch.mjs ulsan
+        continue-on-error: true
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          NCP_CLIENT_SECRET: ${{ secrets.NCP_CLIENT_SECRET }}
+      - run: node fetch.mjs gyeongju
+        continue-on-error: true
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          NCP_CLIENT_SECRET: ${{ secrets.NCP_CLIENT_SECRET }}
       - name: 바뀐 데이터 올리기
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data.js geocache.json trades.json daegu/
+          git add data.js geocache.json trades.json daegu/ ulsan/ gyeongju/
           git diff --cached --quiet && echo "변경 없음" && exit 0
           git commit -m "실거래가 자동 업데이트 $(date +%Y-%m-%d)"
           git push

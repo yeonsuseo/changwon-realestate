@@ -8,6 +8,8 @@ const CITIES = {
   changwon: { pre: '경상남도 창원시', out: '.', GU: { 48121: '의창구', 48123: '성산구', 48125: '마산합포구', 48127: '마산회원구', 48129: '진해구' } },
   // 군위군은 2023.7 대구 편입(27720). 편입 전 거래는 경북 코드라 빠짐
   daegu: { pre: '대구광역시', out: 'daegu', GU: { 27110: '중구', 27140: '동구', 27170: '서구', 27200: '남구', 27230: '북구', 27260: '수성구', 27290: '달서구', 27710: '달성군', 27720: '군위군' } },
+  ulsan: { pre: '울산광역시', out: 'ulsan', GU: { 31110: '중구', 31140: '남구', 31170: '동구', 31200: '북구', 31710: '울주군' } },
+  gyeongju: { pre: '경상북도', out: 'gyeongju', GU: { 47130: '경주시' } }, // 구가 없어 시 이름을 구 자리에
 };
 const CITY = CITIES[process.argv[2] || 'changwon'];
 if (!CITY) throw new Error(`도시 이름: ${Object.keys(CITIES).join(', ')}`);
@@ -127,6 +129,8 @@ console.log(`좌표 변환: 동 ${DONGS.length}곳, 건물 ${BUILDINGS.length}�
 const geoJobs = [...DONGS.map((d) => [d, `${PRE} ${d.gu} ${d.name}`]),
   ...BUILDINGS.map((b) => [b, b.area ? `${PRE} ${b.gu} ${b.dong}` : `${PRE} ${b.gu} ${b.dong} ${b.jibun}`])];
 await pool(geoJobs, 5, async ([o, q]) => { const c = await geocode(q); if (c) [o.lat, o.lng] = c; });
+// 택지지구 블록 지번(BL-29-1 등)은 주소로 안 잡힘 → 동 중심에라도 표시 (위치는 대략)
+await pool(BUILDINGS.filter((b) => b.lat == null && !b.area), 5, async (b) => { const c = await geocode(`${PRE} ${b.gu} ${b.dong}`); if (c) { [b.lat, b.lng] = c; b.approx = 1; } });
 fs.writeFileSync(GEO_F, JSON.stringify(geo));
 if (geoFail) console.warn(`좌표 요청 실패 ${geoFail}건 (NCP 한도 확인) → 다음 실행 때 다시 시도`);
 const placed = (o) => o.lat != null;
@@ -147,7 +151,7 @@ const out = `// 자동 생성 (node fetch.mjs). 출처: 국토교통부 실거�
 window.YEARS = ${JSON.stringify(YEARS)};
 window.SOURCE = ${JSON.stringify(`국토교통부 실거래가 · ${MONTHS[0].slice(0, 4)}.${MONTHS[0].slice(4)}~${MONTHS.at(-1).slice(0, 4)}.${MONTHS.at(-1).slice(4)}${failed.length ? ` · ${failed.join('·')} 제외` : ''}`)};
 window.DONGS = ${JSON.stringify(DONGS.filter(placed).map(({ name, gu, lat, lng, s, why }) => ({ name, gu, lat, lng, s, why })))};
-window.BUILDINGS = ${JSON.stringify(BUILDINGS.filter(placed).map(({ name, type, dong, lat, lng, s, n, hist }) => ({ name, type, dong, lat, lng, s, n, lt: hist[0] })))};
+window.BUILDINGS = ${JSON.stringify(BUILDINGS.filter(placed).map(({ name, type, dong, lat, lng, s, n, hist, approx }) => ({ name, type, dong, lat, lng, s, n, lt: hist[0], ...(approx && { approx }) })))};
 `;
 // 키 만료·장애로 데이터가 크게 빠졌으면 기존 data.js를 덮어쓰지 않음
 if (failed.includes('아파트') || failed.includes('주택') || missed.length > 10) { console.error(`중단: 실패한 종류 [${failed}], 못 받은 달 ${missed.length}개 → data.js 유지`); process.exit(1); }
