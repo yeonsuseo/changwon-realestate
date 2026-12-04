@@ -215,7 +215,8 @@ function naverMap(el, c, z, onClick) {
     html(lat, lng, html, tap) { const k = new N.Marker({ map: m, position: new N.LatLng(lat, lng), icon: { content: html, anchor: new N.Point(0, 0) } }); N.Event.addListener(k, 'click', tap); objs.push(k); },
     pan(lat, lng, zz) { m.morph(new N.LatLng(lat, lng), zz); },
     zoom: () => m.getZoom(),
-    onZoom: (fn) => N.Event.addListener(m, "zoom_changed", fn),
+    bounds() { const b = m.getBounds(); return [b.getSW().lat(), b.getSW().lng(), b.getNE().lat(), b.getNE().lng()]; },
+    onIdle: (fn) => N.Event.addListener(m, 'idle', fn), // 확대·이동이 끝난 뒤 한 번만
   };
 }
 function osmMap(el, c, z, onClick) {
@@ -229,7 +230,8 @@ function osmMap(el, c, z, onClick) {
     html(lat, lng, html, tap) { L.marker([lat, lng], { icon: L.divIcon({ html, className: '', iconSize: null }) }).on('click', (e) => { L.DomEvent.stopPropagation(e); tap(); }).addTo(g); },
     pan: (lat, lng, zz) => m.flyTo([lat, lng], zz),
     zoom: () => m.getZoom(),
-    onZoom: (fn) => m.on("zoomend", fn),
+    bounds() { const b = m.getBounds(); return [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()]; },
+    onIdle: (fn) => m.on('moveend', fn),
   };
 }
 
@@ -238,6 +240,9 @@ const tap = (fn) => () => { lastTap = Date.now(); fn(); };
 
 function draw() {
   map.clear();
+  // 화면(+사방 30% 여유) 안에 있는 것만 그림: 대구처럼 건물이 많으면 전부 그리는 게 가장 느림
+  const [s0, w0, n0, e0] = map.bounds(), py = (n0 - s0) * 0.3, px = (e0 - w0) * 0.3;
+  const inView = (o) => o === currentB || (o.lat > s0 - py && o.lat < n0 + py && o.lng > w0 - px && o.lng < e0 + px);
   const lv = level(), near = lv > 0; // 0: 동 시세, 1: 단지 수치만, 2: 단지 이름까지
   lastLv = lv;
   // 라벨 겹침 방지: 화면 픽셀 격자 한 칸에 하나만 (거래 많은 곳 우선). 가려진 곳은 더 확대하면 나타남
@@ -251,14 +256,14 @@ function draw() {
     return true;
   };
   let hidden = 0;
-  if (!near) for (const d of DONGS.filter(pass).sort((a, b) => b.s.filter(Boolean).length - a.s.filter(Boolean).length)) {
+  if (!near) for (const d of DONGS.filter((x) => pass(x) && inView(x)).sort((a, b) => b.s.filter(Boolean).length - a.s.filter(Boolean).length)) {
     if (!free(d.lat, d.lng, 110, 26)) { hidden++; continue; }
     const c = color(d, DONGS);
     map.circle(d.lat, d.lng, 650, c);
     const label = state.mode === 'rate' ? `${rate(d.s, state.period) >= 0 ? '+' : ''}${rate(d.s, state.period).toFixed(0)}%` : `${last(d.s)}`;
     map.html(d.lat, d.lng, `<div class="pill" style="background:${c};color:${textOn(c)}">${esc(d.name)} ${label}</div>`, tap(() => show(d)));
   }
-  if (near) for (const b of BUILDINGS.filter((x) => passB(x) || x === currentB).sort((a, b) => (b === currentB) - (a === currentB) || b.n - a.n)) { // 단독은 지번이 가려져 동 평균뿐이라 확대 화면에선 제외. 선택한 곳은 조건과 무관하게 맨 먼저 표시
+  if (near) for (const b of BUILDINGS.filter((x) => (passB(x) && inView(x)) || x === currentB).sort((a, b) => (b === currentB) - (a === currentB) || b.n - a.n)) { // 단독은 지번이 가려져 동 평균뿐이라 확대 화면에선 제외. 선택한 곳은 조건과 무관하게 맨 먼저 표시
     if (!free(b.lat, b.lng, lv > 1 ? 150 : 58, 26)) { hidden++; continue; }
     const c = color(b, BUILDINGS), r = rate(b.s, state.period);
     const label = state.mode === 'rate' ? (ok(b) ? `${r >= 0 ? '+' : ''}${r.toFixed(0)}%` : `${(b.lt[1] / 10000).toFixed(1)}억 '${String(b.lt[0]).slice(2, 4)}.${String(b.lt[0]).slice(4, 6)}`) : `평당 ${last(b.s).toLocaleString()}`;
@@ -406,7 +411,7 @@ $('#cityS').onchange = (e) => location.search = e.target.value === 'changwon' ? 
 document.title = `${CITY.title} 부동산 현황`;
 const level = () => (map.zoom() >= 16 ? 2 : map.zoom() >= 14 ? 1 : 0);
 let lastLv = null;
-function start(make) { map = make($("#map"), CENTER, ZOOM, onMapClick); draw(); map.onZoom(draw); } // 확대할 때마다 겹침을 다시 계산
+function start(make) { map = make($("#map"), CENTER, ZOOM, onMapClick); draw(); map.onIdle(draw); } // 확대·이동이 끝날 때마다 화면 안만 다시 그림
 if (NAVER_KEY) {
   window.navermap_authFailure = () => { console.warn('[cw] naver auth failure'); const el = $('#map'), fresh = el.cloneNode(false); el.replaceWith(fresh); $('.sample').textContent = '⚠ 네이버 지도 인증 실패 → OSM 지도로 표시 중'; start(osmMap); };
   const sc = document.createElement('script');
