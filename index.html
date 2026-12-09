@@ -243,8 +243,11 @@ function tchart(pts, t, W = 290, H = 160) {
 }
 
 // ---- 지도 어댑터 (네이버 / OSM 공용) ----
+// 고른 도시 밖으로는 못 나가게: 동 좌표 범위 + 여유 (다른 도시는 왼쪽 위에서 선택)
+const BOX = ((ls, gs, p = 0.08) => [Math.min(...ls) - p, Math.min(...gs) - p, Math.max(...ls) + p, Math.max(...gs) + p])(DONGS.map((d) => d.lat), DONGS.map((d) => d.lng));
+const MINZ = 10;
 function naverMap(el, c, z, onClick) {
-  const N = naver.maps, m = new N.Map(el, { center: new N.LatLng(...c), zoom: z, zoomControl: innerWidth > 640, zoomControlOptions: { position: N.Position.RIGHT_BOTTOM } });
+  const N = naver.maps, m = new N.Map(el, { center: new N.LatLng(...c), zoom: z, minZoom: MINZ, maxBounds: new N.LatLngBounds(new N.LatLng(BOX[0], BOX[1]), new N.LatLng(BOX[2], BOX[3])), zoomControl: innerWidth > 640, zoomControlOptions: { position: N.Position.RIGHT_BOTTOM } });
   let objs = [];
   N.Event.addListener(m, 'click', (e) => onClick(e.coord.lat(), e.coord.lng()));
   return {
@@ -258,7 +261,7 @@ function naverMap(el, c, z, onClick) {
   };
 }
 function osmMap(el, c, z, onClick) {
-  const m = L.map(el, { zoomControl: false }).setView(c, z), g = L.layerGroup().addTo(m);
+  const m = L.map(el, { zoomControl: false, minZoom: MINZ, maxBounds: [[BOX[0], BOX[1]], [BOX[2], BOX[3]]], maxBoundsViscosity: 1 }).setView(c, z), g = L.layerGroup().addTo(m);
   if (innerWidth > 640) L.control.zoom({ position: 'bottomright' }).addTo(m); // 휴대폰은 핀치 줌, 버튼은 상세창과 겹침
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
   m.on('click', (e) => onClick(e.latlng.lat, e.latlng.lng));
