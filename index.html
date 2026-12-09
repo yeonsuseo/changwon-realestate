@@ -245,11 +245,14 @@ function tchart(pts, t, W = 290, H = 160) {
 // ---- 지도 어댑터 (네이버 / OSM 공용) ----
 // 고른 도시 밖으로는 못 나가게: 동 좌표 범위 + 여유 (다른 도시는 왼쪽 위에서 선택)
 const BOX = ((ls, gs, p = 0.08) => [Math.min(...ls) - p, Math.min(...gs) - p, Math.max(...ls) + p, Math.max(...gs) + p])(DONGS.map((d) => d.lat), DONGS.map((d) => d.lng));
-const MINZ = 10;
+const MINZ = 11;
+const inBox = (lat, lng) => [Math.min(Math.max(lat, BOX[0]), BOX[2]), Math.min(Math.max(lng, BOX[1]), BOX[3])];
 function naverMap(el, c, z, onClick) {
   const N = naver.maps, m = new N.Map(el, { center: new N.LatLng(...c), zoom: z, minZoom: MINZ, maxBounds: new N.LatLngBounds(new N.LatLng(BOX[0], BOX[1]), new N.LatLng(BOX[2], BOX[3])), zoomControl: innerWidth > 640, zoomControlOptions: { position: N.Position.RIGHT_BOTTOM } });
   let objs = [];
   N.Event.addListener(m, 'click', (e) => onClick(e.coord.lat(), e.coord.lng()));
+  // maxBounds만으로는 줄인 뒤 끌면 빠져나감 → 멈출 때마다 중심을 도시 범위로 되돌림
+  N.Event.addListener(m, 'idle', () => { const c = m.getCenter(), [la, ln] = inBox(c.lat(), c.lng()); if (m.getZoom() < MINZ) m.setZoom(MINZ); if (la !== c.lat() || ln !== c.lng()) m.panTo(new N.LatLng(la, ln)); });
   return {
     clear() { objs.forEach((o) => o.setMap(null)); objs = []; },
     circle(lat, lng, r, fill) { objs.push(new N.Circle({ map: m, center: new N.LatLng(lat, lng), radius: r, fillColor: fill, fillOpacity: 0.3, strokeWeight: 0, clickable: false })); },
