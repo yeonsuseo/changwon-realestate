@@ -19,6 +19,7 @@ const SVC = {
   아파트: 'RTMSDataSvcAptTrade', // 상세(Dev)는 하루 35회 한도라 기본 사용
   빌라: 'RTMSDataSvcRHTrade2', // 엔드포인트 끝에 2가 붙음
   주택: 'RTMSDataSvcSHTrade',
+  오피스텔: 'RTMSDataSvcOffiTrade',
 };
 const now = new Date(), prev = new Date(now.getFullYear(), now.getMonth() - 1, 1); // 이번 달은 신고가 덜 됐으니 지난달까지
 const LAST_Y = prev.getFullYear(), LAST_M = prev.getMonth() + 1;
@@ -72,9 +73,9 @@ for (const [type, svc] of Object.entries(SVC)) {
     for (const it of x.match(/<item>[\s\S]*?<\/item>/g) || []) {
       if (tag(it, 'cdealType')) continue; // 해제(취소)된 거래 제외
       const price = +tag(it, 'dealAmount').replace(/,/g, '');
-      const area = +(type === '아파트' ? tag(it, 'excluUseAr') : type === '빌라' ? tag(it, 'excluUseAr') : tag(it, 'totalFloorAr'));
+      const area = +(type === '주택' ? tag(it, 'totalFloorAr') : tag(it, 'excluUseAr'));
       if (!price || !area) continue;
-      const dong = tag(it, 'umdNm'), jibun = tag(it, 'jibun'), name = tag(it, type === '아파트' ? 'aptNm' : 'mhouseNm');
+      const dong = tag(it, 'umdNm'), jibun = tag(it, 'jibun'), name = tag(it, { 아파트: 'aptNm', 오피스텔: 'offiNm' }[type] || 'mhouseNm');
       trades.push({
         type, gu: GU[lawd], dong, jibun, name,
         key: type === '아파트' ? tag(it, 'aptSeq') || `${lawd}-${dong}-${name}` : `${lawd}-${dong}-${jibun}-${name}`,
